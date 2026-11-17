@@ -1,0 +1,35 @@
+# Data (raw data never in git)
+data/raw/
+data/processed/
+data/forecasts/
+results/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.venv/
+
+# uv
+.python-version
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Large files
+*.parquet
+*.csv
+!configs/*.yaml
