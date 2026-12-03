@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phase 1: Data Pipeline (CQ-Scale SRE)</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.warn { color: var(--warn); }
+ol, ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Phase 1: Data Pipeline</h1>
+<p class="meta">CQ-Scale · SRE document · Build plan rows 5–8 · Two-person plan Weeks 3–4 and Week 7 (E0) · Single executor · Version 1.0</p>
+
+<h2>1. Purpose and exit criteria</h2>
+<p>Phase 1 turns the raw Azure Functions 2019 invocation counts and the synthetic generator into clean, split, versioned workload files that every later phase reads. If this phase is wrong, every result downstream is wrong, so its outputs are checked more strictly than any other phase.</p>
+<div class="box">
+<p><strong>Entry criteria:</strong> Phase 0 exit criteria all hold (repository, pinned environment, <code>docs/interfaces.md</code>).</p>
+<p><strong>Exit criteria (all must hold):</strong></p>
+<ol>
+<li><code>scripts/download_azure.py</code> downloads the raw files, verifies SHA-256 checksums, and is safe to re-run.</li>
+<li><code>data/processed/</code> contains 20 to 30 per-application Parquet files, each with 14 days of minute-level data and the columns <code>timestamp</code> (datetime64[s]) and <code>requests</code> (int64).</li>
+<li>Aggregated workloads exist for sums of 1, 5, 20 and all selected applications. They are sums of different applications, never multiplied copies of one trace.</li>
+<li><code>configs/splits.yaml</code> defines the time-ordered train, validation and test ranges, and a confirmation set of applications held out entirely.</li>
+<li>The synthetic generator produces per-second traces in the same format, with controllable daily pattern, trend, noise and spikes. A unit test checks the output format and parameter effects.</li>
+<li>E0 has produced a property table and example plots, and each application carries one traffic label.</li>
+<li>A fresh clone reproduces the processed data with two commands: one to download, one to preprocess.</li>
+</ol>
+</div>
+
+<h2>2. Architecture</h2>
+<div class="box mono">
+Azure raw CSVs (data/raw) → download_azure.py (checksum) → azure_loader.py (function → app, minute counts, filter, label) → data/processed/{app}.parquet<br>
+&nbsp;&nbsp;&nbsp;→ aggregation (sum 1, 5, 20, all apps) → data/processed/agg_{n}.parquet<br>
+&nbsp;&nbsp;&nbsp;→ configs/splits.yaml (time ranges + confirmation apps)<br>
+&nbsp;&nbsp;&nbsp;→ E0 traffic description → results/e0/<br>
+synthetic.py (per-second generator, parameters from config) → data/processed/synth_*.parquet
+</div>
+
+<h3>2.1 Components</h3>
+<table>
+<tr><th>Component</th><th>Responsibility</th><th>Input</th><th>Output</th></tr>
+<tr><td><code>scripts/download_azure.py</code></td><td>Fetch raw files; verify SHA-256; skip files already present and valid</td><td>Source URLs and checksum manifest</td><td><code>data/raw/</code></td></tr>
+<tr><td><code>src/cqscale/data/azure_loader.py</code></td><td>Load per-minute counts; map functions to applications; filter; label; write per-app Parquet; build aggregates</td><td><code>data/raw/</code></td><td><code>data/processed/</code></td></tr>
+<tr><td><code>src/cqscale/data/splits.py</code></td><td>Read <code>configs/splits.yaml</code>; expose train, validation and test slices by application</td><td>Parquet files, splits config</td><td>Slices in memory</td></tr>
+<tr><td><code>src/cqscale/data/synthetic.py</code></td><td>Generate per-second traffic from a parameter set with a fixed seed</td><td>Parameter YAML, seed</td><td>Parquet in the same format</td></tr>
+<tr><td><code>scripts/e0_traffic_description.py</code></td><td>Compute properties and assign traffic labels</td><td>Processed Parquet</td><td><code>results/e0/</code></td></tr>
+</table>
+
+<h3>2.2 Data flow rules</h3>
+<ul>
+<li>Functions are summed to application level before any other step. A single function is never used as an application.</li>
+<li>The loader writes one file per application; aggregates are written separately and never overwrite per-application files.</li>
+<li>Splits are configuration, not separate files. The same split is read by every forecaster and every policy.</li>
+</ul>
+
+<h2>3. How to build</h2>
+<ol>
+<li><strong>Download (row 5).</strong> Locate the Azure Functions 2019 invocation-count files for the two-week window from the Azure Public Dataset repository. Write <code>scripts/download_azure.py</code> with a checksum manifest file committed to git (the manifest is not data). The script downloads each file to a temporary name, verifies the hash, then renames it. Re-running skips files whose hash already matches.</li>
+<li><strong>Inspect the layout first.</strong> Before writing the loader, open one raw file and record its exact column layout in a comment at the top of <code>azure_loader.py</code>. Do not assume column order from memory.</li>
+<li><strong>Select applications (row 6).</strong> Sum invocations per application over 14 days. Keep applications with at least 1000 invocations. Assign each a traffic label (periodic, trending, bursty, sparse) using the rules in Section 4.3, and record the thresholds used. Select 20 to 30 applications spanning the labels.</li>
+<li><strong>Write per-application Parquet.</strong> Build a continuous minute index for each application over the full 14 days, with missing minutes filled as zero invocations. Cast <code>timestamp</code> to datetime64[s] and <code>requests</code> to int64. Write to <code>data/processed/{app_id}.parquet</code>.</li>
+<li><strong>Build aggregates.</strong> For sizes 1, 5, 20 and all selected applications, sum the per-minute series of randomly chosen (seeded) applications. Record the chosen application list for each aggregate in a YAML file. Each aggregate is a new series, not a scaled copy.</li>
+<li><strong>Write <code>configs/splits.yaml</code>.</strong> Time ranges in minutes from the start of the 14-day window: train days 1–7, validation days 8–10, test days 11–14. Add a list of confirmation applications that are removed from selection and never read until Phase 4's final run.</li>
+<li><strong>Synthetic generator (row 7).</strong> Implement a per-second generator with these parameters: base rate, daily amplitude, daily peak hour, linear trend, noise type (Gaussian or Poisson), noise scale, spike probability, spike magnitude, spike duration. Seed every random draw. Output the same Parquet schema, with <code>timestamp</code> at one-second resolution.</li>
+<li><strong>E0 (row 8).</strong> For each application, compute mean, standard deviation, coefficient of variation, lag-1440 autocorrelation (daily), and burstiness. Assign the label. Save the property table as CSV and produce 4 to 6 example plots, one per label at minimum.</li>
+<li><strong>Reproduction check.</strong> From a fresh clone: run the download script, then the preprocessing command. Compare the output hashes with a recorded manifest. Mismatch means a non-deterministic step; fix it before continuing.</li>
+</ol>
+
+<h3>3.1 Tests required in this phase</h3>
+<table>
+<tr><th>Test</th><th>What it checks</th></tr>
+<tr><td>Download idempotence</td><td>Second run downloads nothing and reports all checksums valid</td></tr>
+<tr><td>Corrupt file handling</td><td>A modified raw file is detected and re-downloaded</td></tr>
+<tr><td>Schema</td><td>Every processed file has exactly <code>timestamp</code> and <code>requests</code> with the declared types</td></tr>
+<tr><td>Continuity</td><td>Timestamps are contiguous at one-minute spacing, with no gaps and no duplicates</td></tr>
+<tr><td>Non-negativity</td><td>No negative request counts</td></tr>
+<tr><td>Aggregation</td><td>Aggregate of size n equals the sum of its listed applications, minute by minute</td></tr>
+<tr><td>Split disjointness</td><td>Train, validation and test ranges do not overlap; confirmation applications appear in no split</td></tr>
+<tr><td>Synthetic determinism</td><td>Same seed and parameters produce identical output</td></tr>
+<tr><td>Synthetic parameter effect</td><td>Higher noise increases variance; higher trend increases the mean over time</td></tr>
+</table>
+
+<h2>4. Limitations and restrictions</h2>
+<h3>4.1 Limitations</h3>
+<ul>
+<li>The Azure trace covers only two weeks, so weekly and seasonal patterns cannot be learned. Conclusions must not generalise beyond daily patterns.</li>
+<li>The trace is a sample of Azure functions. Applications are selected from it, so results describe that sample, not Azure as a whole.</li>
+<li>The trace is at one-minute resolution. Sub-minute behaviour cannot be observed in it, and only synthetic traffic supports sub-minute conclusions.</li>
+<li>Aggregates overlap in their applications, so aggregated series are not statistically independent. This must be stated wherever aggregates are tested.</li>
+<li>With 20 to 30 applications, statistical power is moderate. Small effects may not reach significance.</li>
+</ul>
+
+<h3>4.2 Restrictions</h3>
+<ul>
+<li>Raw data and processed data are never committed to git.</li>
+<li>Confirmation applications are never used for selection, tuning, or model choice. They are read only in the final run in Phase 4.</li>
+<li>Test-range data is never read in Phase 1. The only use of the test range is in the final Phase 4 run.</li>
+<li>No application is selected after looking at forecast or policy results. Selection is fixed in this phase.</li>
+<li>Labels are assigned from the rules in 4.3, not chosen by inspection.</li>
+</ul>
+
+<h3>4.3 Traffic labelling rules</h3>
+<p>Assign labels from E0 properties in this order. Record each threshold value used; the values are chosen before results are seen.</p>
+<ol>
+<li><strong>Sparse:</strong> more than a set fraction of minutes with zero invocations.</li>
+<li><strong>Bursty:</strong> coefficient of variation or burstiness above a set threshold.</li>
+<li><strong>Periodic:</strong> lag-1440 autocorrelation above a set threshold.</li>
+<li><strong>Trending:</strong> a significant linear trend in daily means.</li>
+<li><strong>Otherwise:</strong> unlabelled applications are excluded from selection.</li>
+</ol>
+<p class="warn">The threshold values are not given in the plans. Set them once, before E0 is run, and record them in the E0 output so the labelling can be checked.</p>
+
+<h2>5. Failure modes and unblocking</h2>
+<table>
+<tr><th>Problem</th><th>Detection</th><th>Unblock action</th></tr>
+<tr><td>Raw file layout differs from assumption</td><td>Loader raises on first file</td><td>Re-read the column layout (step 2); fix the loader; add a comment recording it</td></tr>
+<tr><td>Too few applications pass the 1000-invocation filter</td><td>Count below 20 after filter</td><td>Lower nothing silently. Report the count, and state the limitation in the paper if fewer than 10</td></tr>
+<tr><td>Labels unbalanced (one label dominates)</td><td>E0 table</td><td>Select to balance labels among applications that pass the filter; record the selection rule</td></tr>
+<tr><td>Aggregate sums look inflated</td><td>Aggregate equals sum test fails</td><td>Check that aggregates are built from the listed applications only, with no duplication</td></tr>
+<tr><td>Data differs between machines</td><td>Hash manifest mismatch</td><td>Check float-to-int casting and time zone handling; both must be explicit</td></tr>
+<tr><td>Synthetic output has gaps</td><td>Continuity test fails</td><td>Generate on a full second index before sampling</td></tr>
+</table>
+
+<h2>6. Verification checklist</h2>
+<div class="box">
+<ul>
+<li>All Section 3.1 tests pass.</li>
+<li>Processed hash manifest matches on a fresh clone.</li>
+<li><code>configs/splits.yaml</code> lists the confirmation applications and they appear in no other config.</li>
+<li>E0 table and plots exist in <code>results/e0/</code> and the label thresholds are recorded.</li>
+<li>Aggregate selection list is recorded for every aggregate.</li>
+</ul>
+</div>
+
+<h2>7. Handoff to Phase 2</h2>
+<div class="box">
+<p>Phase 2 reads the processed per-minute series and the synthetic per-second traces. It consumes the data only through the interface in <code>docs/interfaces.md</code>. Phase 2 may start once the verification checklist in Section 6 passes.</p>
+</div>
+
+</main>
+</body>
+</html>
