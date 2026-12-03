@@ -1,6 +1,5 @@
 """Tests for Erlang-B/C implementation against known reference values."""
 
-import math
 import pytest
 
 from cqscale.simulation.erlang import erlang_b, erlang_c, p95_response_time
@@ -78,7 +77,7 @@ class TestP95ResponseTime:
         assert result < 0.02  # should be near 1/mu = 0.01
 
     def test_scales_with_load(self):
-        # Higher load -> higher p95
-        low = p95_response_time(arrival_rate=50, service_rate=100, c=10)
-        high = p95_response_time(arrival_rate=90, service_rate=100, c=10)
+        # Higher load -> higher p95 (use loads where queueing is significant)
+        low = p95_response_time(arrival_rate=500, service_rate=100, c=10)
+        high = p95_response_time(arrival_rate=900, service_rate=100, c=10)
         assert high > low

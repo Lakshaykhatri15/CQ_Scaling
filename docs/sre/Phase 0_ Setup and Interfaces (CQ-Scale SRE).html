@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phase 0: Setup, Repository and Interfaces (CQ-Scale SRE)</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.warn { color: var(--warn); }
+ol, ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Phase 0: Setup, Repository and Interfaces</h1>
+<p class="meta">CQ-Scale · SRE document · Build plan rows 1–4 · Weeks 1–2 of the two-person plan · Single executor · Version 1.0</p>
+
+<h2>1. Purpose and exit criteria</h2>
+<p>Phase 0 creates an empty but working project. Nothing in it is a result yet. It exists so that every later phase has a repository, a pinned environment, agreed data and policy interfaces, and a continuous integration check that catches breakage early.</p>
+<div class="box">
+<p><strong>Entry criteria:</strong> none. There is no existing repository; this phase starts from zero.</p>
+<p><strong>Exit criteria (all must hold):</strong></p>
+<ol>
+<li>GitHub repository exists with the folder layout in Section 3, branch protection on <code>main</code>, and no direct pushes.</li>
+<li>CI workflow runs on every push and pull request, installs dependencies with uv, and runs pytest. It passes on an empty test suite.</li>
+<li><code>pyproject.toml</code> pins Python 3.11 and every direct dependency; <code>uv.lock</code> is committed.</li>
+<li><code>docs/interfaces.md</code> defines the four interfaces and the no-predictor baseline's growth window.</li>
+<li><code>docs/gap_statement.md</code> and the BACC reading note exist.</li>
+</ol>
+</div>
+
+<h2>2. Architecture of this phase</h2>
+<p>Phase 0 produces no runtime components. It produces the contracts that later components must satisfy:</p>
+<table>
+<tr><th>Contract</th><th>Written in</th><th>Consumed by</th></tr>
+<tr><td>Data format: one Parquet per application, columns <code>timestamp</code> (datetime64[s]), <code>requests</code> (int64)</td><td><code>docs/interfaces.md</code></td><td>Phase 1 (data), Phase 2 (simulator input)</td></tr>
+<tr><td>Forecast format: columns <code>timestamp</code>, <code>horizon</code>, <code>q05</code> … <code>q95</code></td><td><code>docs/interfaces.md</code></td><td>Phase 3 (forecasters, policies)</td></tr>
+<tr><td>Policy interface: <code>decide(state, forecast) → target_instances</code></td><td><code>docs/interfaces.md</code></td><td>Phase 3 (all policies), Phase 2 (runner)</td></tr>
+<tr><td>Simulator interface: <code>step(target_instances) → step_metrics</code>, 10-second steps</td><td><code>docs/interfaces.md</code></td><td>Phase 2 (simulator), Phase 4 (experiments)</td></tr>
+</table>
+
+<h3>2.1 Expected repository layout</h3>
+<div class="box mono">
+cq-scale/<br>
+├── pyproject.toml, uv.lock, .gitignore, README.md<br>
+├── .github/workflows/ci.yml<br>
+├── docs/ &nbsp;&nbsp;interfaces.md, gap_statement.md, literature_table.md, bacc_reading_note.md<br>
+├── src/cqscale/<br>
+│ &nbsp;&nbsp;├── data/ &nbsp;&nbsp;&nbsp;(Phase 1)<br>
+│ &nbsp;&nbsp;├── simulation/ &nbsp;(Phase 2)<br>
+│ &nbsp;&nbsp;├── forecasting/ (Phase 3)<br>
+│ &nbsp;&nbsp;├── policies/ &nbsp;&nbsp;(Phase 3)<br>
+│ &nbsp;&nbsp;└── runner.py &nbsp;&nbsp;(Phase 4)<br>
+├── scripts/ &nbsp;&nbsp;experiment entry points (Phase 4)<br>
+├── configs/ &nbsp;&nbsp;splits.yaml, tuned_policies.yaml, experiment YAMLs<br>
+├── tests/ &nbsp;&nbsp;&nbsp;pytest suites per module<br>
+├── data/raw/, data/processed/ &nbsp;(gitignored)<br>
+└── results/ &nbsp;&nbsp;(gitignored; regenerated by scripts)
+</div>
+
+<h2>3. How to build</h2>
+<ol>
+<li><strong>Create the repository</strong> on GitHub named <code>cq-scale</code>. Add a README stub, a <code>.gitignore</code> that excludes <code>data/raw/</code>, <code>data/processed/</code>, <code>results/</code>, <code>.venv/</code>, and <code>__pycache__/</code>.</li>
+<li><strong>Protect main.</strong> In repository settings, require pull requests for <code>main</code>. Even as a single executor, work on a branch and merge through a pull request; this keeps history reviewable.</li>
+<li><strong>Create the layout</strong> from Section 2.1. Empty packages need an <code>__init__.py</code>.</li>
+<li><strong>Environment.</strong> Install uv. Create <code>pyproject.toml</code> with <code>requires-python = "&gt;=3.11,&lt;3.12"</code> and direct dependencies: pandas, numpy, scipy, matplotlib, pyarrow, pyyaml, pytest. Phase 3 adds statsforecast and lightgbm. Run <code>uv sync</code> and commit <code>uv.lock</code>.</li>
+<li><strong>CI.</strong> Create <code>.github/workflows/ci.yml</code>: check out the code, install uv, run <code>uv sync --frozen</code>, run <code>uv run pytest</code>. Add one trivial test (importing <code>cqscale</code>) so the job has something real to run.</li>
+<li><strong>Write <code>docs/interfaces.md</code>.</strong> Four sections, one per interface in Section 2. For each: field names, types, units, ordering rules, and an example row. Add a fifth section defining the no-predictor baseline's growth window (see 4.3).</li>
+<li><strong>Literature positioning.</strong> Run the targeted searches (IEEE Xplore, ACM DL, Google Scholar, arXiv) for: "quantile autoscaling", "conformal prediction autoscaling", "billing granularity autoscaling", "cost-aware predictive autoscaling", "newsvendor cloud scaling". Record title, year, venue, and whether each varies delay, billing, cost ratio, and reports Pareto fronts.</li>
+<li><strong>Gap statement.</strong> Write one paragraph (at most 150 words) in <code>docs/gap_statement.md</code>. It must name the four differentiators and say what each paper found does not cover them. If a paper covers all four, stop and re-scope before continuing.</li>
+<li><strong>BACC reading note.</strong> Read arXiv 2606.20575 in full. Write a note in <code>docs/bacc_reading_note.md</code> that states how CQ-Scale differs on each axis: target risk, delay variation, comparison method, predictability.</li>
+</ol>
+
+<h3>3.1 Decisions to record in interfaces.md</h3>
+<ul>
+<li>Timestamps are UTC, minute-aligned for real traces; per-second for synthetic traces.</li>
+<li><code>requests</code> is invocations per minute for Azure data. The conversion to requests per second (divide by 60) happens in the simulator, not in the stored data.</li>
+<li>Quantile columns are non-decreasing across q05 … q95 for every row. Violations are fixed upstream, not in the policy.</li>
+<li>The policy receives only past and current state. The forecast it receives for horizon D is the only forward-looking input, and it must have been produced without data after the decision time.</li>
+<li>Service rate per server (μ) is a configuration value, not data. Default 100 rps, stated as an assumption.</li>
+</ul>
+
+<h2>4. Limitations and restrictions</h2>
+<h3>4.1 Limitations of this phase</h3>
+<ul>
+<li>Literature searches cover only the named databases and queries. Missed papers are possible; the gap statement must say the search was not exhaustive.</li>
+<li>CI runs only tests that exist. Until Phase 2, there are no simulator tests, so a green pipeline proves only that the environment installs.</li>
+</ul>
+<h3>4.2 Restrictions (must not be broken)</h3>
+<ul>
+<li>No commit of raw data, processed data, or results to git.</li>
+<li>No direct pushes to <code>main</code>.</li>
+<li>No unpinned dependency. Every package in <code>pyproject.toml</code> has a version constraint, and <code>uv.lock</code> is committed.</li>
+<li>No literature entry without a verified link. An unverifiable reference is dropped, not kept with a placeholder.</li>
+</ul>
+<h3>4.3 Decision required before Phase 3: no-predictor baseline</h3>
+<p class="warn">The growth window is undefined in the plans. Decide and record in <code>docs/interfaces.md</code> before any code is written: the number of past minutes over which demand growth is measured, the rolling history length in days of validation data used for the quantile, and how the τ* quantile is taken from that history. Without this decision, the cost-rule baseline cannot be implemented or tested.</p>
+
+<h2>5. Verification</h2>
+<table>
+<tr><th>Check</th><th>How</th><th>Pass condition</th></tr>
+<tr><td>Fresh environment</td><td><code>uv sync --frozen</code> in a new clone</td><td>Completes with no resolver changes</td></tr>
+<tr><td>CI</td><td>Push a branch, open a pull request</td><td>Job green</td></tr>
+<tr><td>Branch protection</td><td>Attempt <code>git push origin main</code></td><td>Rejected</td></tr>
+<tr><td>Interfaces complete</td><td>Read <code>docs/interfaces.md</code> against Section 3.1</td><td>All four interfaces and the baseline decision present</td></tr>
+<tr><td>Literature</td><td>Open each recorded link</td><td>Every link resolves; any dead link removed</td></tr>
+</table>
+
+<h2>6. Failure modes and unblocking</h2>
+<table>
+<tr><th>Problem</th><th>Unblock action</th></tr>
+<tr><td>uv cannot resolve a dependency</td><td>Pin the nearest version that resolves on Python 3.11; record the change in the pull request</td></tr>
+<tr><td>CI fails on import path</td><td>Confirm <code>src/</code> layout and that the package is installed in editable mode via uv</td></tr>
+<tr><td>Gap search finds a paper covering all four axes</td><td>Narrow the claim to the axes it does not cover; cite it; update the gap statement</td></tr>
+<tr><td>Literature list grows stale</td><td>Freeze the list at the start of Phase 1; add later papers only in the related-work revision</td></tr>
+</table>
+
+<h2>7. Handoff to Phase 1</h2>
+<div class="box">
+<p>Phase 1 may start when all exit criteria in Section 1 hold. Phase 1 reads the data format from <code>docs/interfaces.md</code> and must not change it without updating that file first.</p>
+</div>
+
+</main>
+</body>
+</html>

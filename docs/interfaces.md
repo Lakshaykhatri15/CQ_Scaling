@@ -107,3 +107,36 @@ class Simulator:
         """Load a traffic trace and config, return initial state."""
         raise NotImplementedError
 ```
+
+---
+
+## 5. No-Predictor Baseline (Cost-Calibrated Reactive) — Growth Window
+
+The Cost-Calibrated Reactive policy (Policy 5) uses τ\* without a forecaster.
+It must be fully defined before any code is written. Decision recorded Week 1.
+
+**Growth window:** The policy measures demand growth over the last `D` minutes,
+where `D` is the provisioning delay (the same lookahead the predictive policies
+use as their forecast horizon). This ensures a fair comparison: reactive and
+predictive policies both respond to the same time horizon.
+
+**Validation history:** The τ\*-quantile of observed demand growth rates is
+computed from a rolling window of 3 days of validation data. This window
+slides forward but never includes test data.
+
+**Quantile computation:** From the validation history, collect all observed
+D-minute demand growth ratios: `r_t = demand(t) / demand(t - D)` (clipped to
+`[0.5, 5.0]` to bound outliers). The τ\*-quantile of these ratios gives the
+growth factor `g`. The policy provisions:
+
+```
+target = ceil(current_demand * g / mu)
+```
+
+clamped to `[1, peak_capacity]`.
+
+**Parameters:**
+- Growth measurement window: `D` minutes (same as provisioning delay)
+- Rolling validation history: 3 days (4,320 minutes at minute resolution)
+- Growth ratio clipping: `[0.5, 5.0]`
+- τ\* from newsvendor: `c_u / (c_u + c_o)`

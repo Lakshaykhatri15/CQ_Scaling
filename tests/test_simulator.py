@@ -5,16 +5,13 @@ Simulator invariant tests from the handoff:
 3. Stable Erlang-C agrees with reference values (covered in test_erlang.py)
 """
 
-import math
 from datetime import datetime, timedelta
 
-import numpy as np
 import pandas as pd
-import pytest
 
-from cqscale.simulation.simulator import SimConfig, Simulator
 from cqscale.policies.oracle import OraclePolicy
 from cqscale.policies.static import StaticPolicy
+from cqscale.simulation.simulator import SimConfig, Simulator
 
 
 def _make_trace(demands: list[float], interval_s: int = 60) -> pd.DataFrame:
@@ -60,7 +57,7 @@ class TestZeroDelayOracle:
         for step_idx in range(sim.total_steps):
             state = sim.get_state()
             target = oracle.decide(state, None)
-            result = sim.step(target)
+            sim.step(target)
 
         summary = sim.summarise()
         assert summary.violated_steps == 0, (
@@ -94,7 +91,7 @@ class TestCostCalculation:
         for step_idx in range(sim.total_steps):
             state = sim.get_state()
             target = policy.decide(state, None)
-            result = sim.step(target)
+            sim.step(target)
 
         summary = sim.summarise()
 

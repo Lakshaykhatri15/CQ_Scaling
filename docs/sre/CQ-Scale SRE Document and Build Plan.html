@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CQ-Scale: SRE Design, Operations and Build Document</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 36px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 20px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.note { color: var(--warn); }
+ol, ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>CQ-Scale: SRE Design, Operations and Build Document</h1>
+<p class="meta">Cost-Calibrated Quantile Autoscaling Under Provisioning Delay and Billing Granularity · Cloud Computing Mini-Project (Research) · Dept. of CSE, BMSIT&amp;M · 2026-27 · Single executor · Version 1.0</p>
+
+<h2>1. Service summary</h2>
+<p><strong>What it is.</strong> CQ-Scale is a cost-calibrated quantile autoscaling policy, together with the trace-driven simulator and evaluation pipeline used to test it. It decides how many servers an application should run, using a forecast range, the relative costs of over- and under-provisioning, and billing rules.</p>
+<p><strong>Purpose.</strong> Establish when predicting demand in advance pays off compared with tuned reactive scaling and point-forecast predictive scaling, under varying provisioning delay, billing granularity, cost ratio and workload predictability.</p>
+<p><strong>Not in scope.</strong> No production deployment, no paid cloud account, no GPU. Results are relative trends from a simulator, not absolute latency predictions.</p>
+<p><strong>Consumers.</strong> The paper and presentation readers, the guide and reviewers, and anyone who re-runs the repository.</p>
+
+<h2>2. Objectives</h2>
+<table>
+<tr><th>Objective</th><th>Target</th><th>Source</th></tr>
+<tr><td>Simulated latency SLO</td><td>p95 response time ≤ 300 ms</td><td>Action plan, E2 configuration</td></tr>
+<tr><td>Violation budget for headline comparison</td><td>Report cost at ≤ 1% violating minutes; where a policy cannot reach 1%, report its violation rate at lowest cost</td><td>Context §7.5 and E2; fallback rule from action plan</td></tr>
+<tr><td>Cost reporting</td><td>Total billed server time × price, also relative to Oracle under the same configuration</td><td>Context §7.6</td></tr>
+<tr><td>Fairness</td><td>Every policy tuned on validation data with the same grid procedure; test data used only for final results</td><td>Context §7.5; action plan Step 6.5</td></tr>
+<tr><td>Reproducibility</td><td>Every paper number regenerates from tag v1.0-paper with one command; fresh clone passes tests and README steps</td><td>Action plan rule 6, Appendix B</td></tr>
+<tr><td>Correctness</td><td>All tests pass in a fresh clone; invariant tests green</td><td>Action plan Appendix B, items 1, 7, 8</td></tr>
+</table>
+
+<h2>3. Architecture</h2>
+<div class="box mono">Traffic data (Azure 2019 + synthetic) → Clean &amp; split → Prediction model (range forecast) → Range correction (ACI) → Scaling rule (how many servers) → Simulator (delay, latency, billing) → Results &amp; comparison</div>
+<p>Orange parts in the context diagram form CQ-Scale: forecast horizon D, newsvendor quantile, ACI correction and billing-aware scale-in.</p>
+
+<h3>3.1 CQ-Scale decision logic</h3>
+<ol>
+<li><strong>Horizon.</strong> Forecast demand D minutes ahead, where D is the provisioning delay.</li>
+<li><strong>Target quantile.</strong> τ* = c_u / (c_u + c_o). c_u = penalty per interval of missing capacity; c_o = cost of one idle server per interval. Servers = ceil(forecast quantile at τ* ÷ per-server capacity at target utilisation).</li>
+<li><strong>Calibration.</strong> Adaptive Conformal Inference: α<sub>t+1</sub> = α<sub>t</sub> + γ · (α − err<sub>t</sub>), err<sub>t</sub> = 1 if demand exceeded the provisioned quantile, else 0. α = 1 − τ*. Start γ = 0.01 (reduce to 0.005 if α oscillates).</li>
+<li><strong>Billing-aware scale-in.</strong> Per-hour billing: keep a server until its paid hour ends. Per-second billing: release after a configurable cooldown (e.g. 60 s). Hysteresis separates scale-up and scale-down thresholds.</li>
+</ol>
+
+<h3>3.2 Simulator logic (10-second steps)</h3>
+<ol>
+<li>Read the arrival rate λ for the step (minute-level traces are held constant within each minute).</li>
+<li>Ask the policy for a target server count; new servers become active only after D.</li>
+<li>Utilisation ρ = λ / (c·μ). If ρ ≥ 1, the step is an automatic SLO violation.</li>
+<li>Otherwise estimate p95 response time with the M/M/c (Erlang-C) model via Erlang-B recursion. The waiting-time tail is P(W &gt; t) = P<sub>wait</sub> · e<sup>−(cμ − λ)t</sup>, so the p95 of waiting time is ln(20 · P<sub>wait</sub>) / (cμ − λ), and p95 response time is that plus the service time. <span class="note">Correction: the earlier plan used ln(20) alone, which is only correct when P<sub>wait</sub> = 1.</span></li>
+<li>Violation if p95 exceeds the SLO threshold.</li>
+<li>Add cost for all running and starting servers under the billing rule; log every metric.</li>
+</ol>
+
+<h2>4. Policies</h2>
+<table>
+<tr><th>Policy</th><th>Rule</th><th>Role</th></tr>
+<tr><td>Oracle</td><td>Knows the future demand; sized under the same delay and SimConfig as all others</td><td>Lower reference</td></tr>
+<tr><td>Static</td><td>Runs enough servers for the trace peak</td><td>Upper reference (high cost, near-zero violations)</td></tr>
+<tr><td>Tuned Reactive (HPA)</td><td>desired = ceil(current × current utilisation ÷ target utilisation), averaged over the detection window, with cooldown</td><td>Core baseline</td></tr>
+<tr><td>Reactive thresholds</td><td>Add one server above upper threshold; remove one below lower threshold</td><td>Reference (optional)</td></tr>
+<tr><td>Cost-Calibrated Reactive (no-predictor cost rule)</td><td>Same τ* rule, applied to the τ*-quantile of observed demand growth over the last D minutes from validation data; no forecaster</td><td>Core baseline; isolates the value of prediction</td></tr>
+<tr><td>Point-Forecast Predictive (prediction + fixed buffer)</td><td>target = ceil(q50 × (1 + buffer) ÷ μ) at horizon D</td><td>Core baseline</td></tr>
+<tr><td>Predictive fixed quantile</td><td>Always provisions for one fixed quantile (e.g. q90), no cost rule, no calibration</td><td>Ablation reference</td></tr>
+<tr><td>CQ-Scale</td><td>Section 3.1</td><td>Proposed method</td></tr>
+</table>
+<p class="meta">Tuning grid per policy: 5–10 settings spanning the cost–violation curve, recorded in YAML. HPA target utilisation {0.5, 0.6, 0.7, 0.8}; thresholds upper {0.7, 0.8, 0.9}, lower {0.2, 0.3, 0.4}; buffer {0.1, 0.2, 0.3, 0.5}; fixed quantile {q75, q80, q85, q90, q95}; CQ-Scale τ {0.5, 0.7, 0.8, 0.9, 0.95}, γ {0.005, 0.01, 0.02}.</p>
+
+<h2>5. Data</h2>
+<table>
+<tr><th>Dataset</th><th>Content</th><th>Use</th></tr>
+<tr><td>Azure Functions Trace 2019</td><td>Per-minute invocation counts, sampled applications, two weeks (Shahrad et al., USENIX ATC 2020)</td><td>Main real data. Filter to ≥ 1000 invocations over 14 days; select 20–30 applications across regular, trending, bursty and sparse types</td></tr>
+<tr><td>Aggregated workloads</td><td>Sums of 1, 5, 20 or all selected applications</td><td>Traffic-scale factor. Sums, never multiplied copies</td></tr>
+<tr><td>Synthetic traffic (generator)</td><td>Per-second: base rate, daily amplitude, trend, Gaussian/Poisson noise, configurable spikes</td><td>Controls predictability; the only evidence for sub-minute delays</td></tr>
+<tr><td>Azure VM Trace 2019 (optional)</td><td>CPU readings from VMs</td><td>Generalisation check only if time permits</td></tr>
+</table>
+<p><strong>Split.</strong> Time-ordered per series: 7 days train, 3 days validation (tuning), 4 days test (final results). Store indices in <code>configs/splits.yaml</code>. Apply the same split to every forecaster and policy. A set of applications is held out entirely as confirmation and never used for model selection. Forecasts are trained only on data before the validation split.</p>
+<p class="note">Note: the context document describes rolling-origin evaluation; the action plan's single holdout (7/3/4 days) is what this runbook uses. Use one and state it in the paper.</p>
+
+<h2>6. Forecasters</h2>
+<ul>
+<li><strong>SeasonalNaive:</strong> value at t − 1440 (same time yesterday). Quantiles from empirical residuals of the last 3 days.</li>
+<li><strong>LightGBM quantile regression:</strong> lag features (t−1 … t−10), rolling mean and standard deviation (5, 15, 60 min), hour of day, day of week. One model per quantile (q05 … q95). Enforce monotonicity by isotonic regression if quantiles cross.</li>
+<li><strong>AutoETS (statsforecast):</strong> part of the context design; include if time allows. Otherwise the study uses the first two.</li>
+<li>Optional, not in core: LSTM, Chronos-Bolt.</li>
+</ul>
+
+<h2>7. Experiments</h2>
+<table>
+<tr><th>ID</th><th>Experiment</th><th>Procedure</th><th>Output</th><th>Hypothesis</th></tr>
+<tr><td>E0</td><td>Traffic description</td><td>Mean, std, CV, lag-1440 autocorrelation, burstiness; label each series</td><td>Property table, example plots</td><td>Input to H2</td></tr>
+<tr><td>E1</td><td>Forecast benchmark</td><td>MAE, MASE, pinball loss, interval coverage at 1–10 min horizons, before and after ACI</td><td>Accuracy and coverage tables</td><td>H3 input</td></tr>
+<tr><td>E2</td><td>Main comparison</td><td>All tuned policies, test split, delay 3 min, per-second billing, μ and SLO as Section 3.2</td><td>Pareto plots; cost at ≤ 1% violations</td><td>H1</td></tr>
+<tr><td>E3</td><td>Delay sensitivity</td><td>0, 10, 30, 60 s (synthetic); 1, 3, 5, 10 min (real + synthetic)</td><td>Advantage-vs-delay plot</td><td>H2</td></tr>
+<tr><td>E6</td><td>Ablation</td><td>Remove cost rule (fixed q90), ACI, or billing-aware scale-in, one at a time</td><td>Ablation table</td><td>Component contribution</td></tr>
+<tr><td>E4</td><td>Cost ratio and billing (core, short form)</td><td>Cost ratio sweep and per-second vs per-hour comparison</td><td>Heatmap or table</td><td>Adaptivity of cost rule</td></tr>
+<tr><td>E5*, E7*, E9*</td><td>Accuracy vs cost; Kubernetes emulation; sudden spikes</td><td>Optional; only after core experiments complete</td><td>—</td><td>—</td></tr>
+</table>
+<p><strong>Hypotheses.</strong> H1: on regular daily traffic CQ-Scale reaches a better cost-vs-violation trade-off than reactive and point-forecast policies. H2: its advantage grows with provisioning delay and shrinks as predictability falls. H3: lower MAE does not always mean lower cost; pinball loss and coverage relate better. Any falsified hypothesis is reported as a finding.</p>
+<p><strong>Statistics.</strong> Each traffic series is one test case. Paired Wilcoxon signed-rank across series, Holm correction, effect sizes (Cliff's delta), bootstrap 95% confidence intervals, at least 3 seeds for randomised steps. Significance is claimed only at p &lt; 0.05 after correction. Overlap of aggregated workloads (shared applications) is stated as a limitation.</p>
+
+<h2>8. Operations runbook</h2>
+<p>Commands are run from the repository root with uv. Script names follow the action plan.</p>
+<table>
+<tr><th>Step</th><th>Command</th><th>Produces</th></tr>
+<tr><td>1. Environment</td><td><code>uv sync</code></td><td>Pinned environment (uv.lock)</td></tr>
+<tr><td>2. Download data</td><td><code>uv run python scripts/download_azure.py</code></td><td>data/raw/ with checksum verification</td></tr>
+<tr><td>3. Preprocess</td><td><code>uv run python src/cqscale/data/azure_loader.py</code></td><td>data/processed/{app_id}.parquet</td></tr>
+<tr><td>4. Synthetic traces</td><td>Generator entry point in <code>src/cqscale/data/synthetic.py</code></td><td>Per-second Parquet traces</td></tr>
+<tr><td>5. E0</td><td><code>uv run python scripts/e0_traffic_description.py</code></td><td>results/e0/</td></tr>
+<tr><td>6. Forecasts</td><td>Forecaster runners in <code>src/cqscale/forecasting/</code></td><td>Forecast Parquet, one file per app and forecaster</td></tr>
+<tr><td>7. E1</td><td><code>uv run python scripts/e1_forecast_benchmark.py</code></td><td>results/e1/</td></tr>
+<tr><td>8. Tuning</td><td><code>uv run python scripts/tune_policies.py</code></td><td>configs/tuned_policies.yaml (validation only)</td></tr>
+<tr><td>9. E2</td><td><code>uv run python scripts/e2_main_comparison.py</code></td><td>results/e2/ Pareto plots and summary</td></tr>
+<tr><td>10. E3</td><td><code>uv run python scripts/e3_delay_sensitivity.py</code></td><td>results/e3/</td></tr>
+<tr><td>11. E6</td><td><code>uv run python scripts/e6_ablation.py</code></td><td>results/e6/</td></tr>
+<tr><td>12. Statistics</td><td><code>uv run python scripts/statistical_analysis.py</code></td><td>p-values, effect sizes, CIs</td></tr>
+<tr><td>13. Figures</td><td><code>uv run python scripts/make_figures.py</code></td><td>results/figures/*.pdf (only source of paper figures)</td></tr>
+<tr><td>14. Tests</td><td><code>uv run pytest</code></td><td>Pass/fail; required before any tag</td></tr>
+</table>
+
+<h3>8.1 Observability</h3>
+<ul>
+<li>Per-step CSV and per-run summary JSON from the simulator (cost, violations, utilisation, unserved demand, scaling actions).</li>
+<li><code>results/{experiment}/summaries.csv</code>: one row per (policy, application, configuration).</li>
+<li><code>results/{experiment}/steps/{policy}_{app}.parquet</code>: step-level data for re-analysis.</li>
+<li>Run logs stored with each experiment. Random seeds recorded in each configuration file.</li>
+</ul>
+
+<h3>8.2 Release</h3>
+<ul>
+<li><strong>v0.1-mvp:</strong> E0–E3 and E6 complete, paper draft complete.</li>
+<li><strong>v1.0-paper:</strong> final paper; every number checked against scripts; optional experiments only if time allows.</li>
+</ul>
+
+<h2>9. Failure modes and mitigations</h2>
+<table>
+<tr><th>Failure mode</th><th>Detection</th><th>Mitigation</th></tr>
+<tr><td>Simulator slips; everything downstream blocks</td><td>Toy-trace tests fail or core simulator not running by the phase 3 checkpoint</td><td>Build the capacity-only simulator first; add Erlang-C after toy tests pass</td></tr>
+<tr><td>Erlang-C numerical overflow or wrong values</td><td>Unit tests against published values for c = 1, 5, 10, 50 fail</td><td>Erlang-B recursion; cross-check against an independent reference implementation</td></tr>
+<tr><td>Oracle beats no policy (invariant broken)</td><td>Invariant test fails</td><td>Oracle must size for SLO, not only capacity; same SimConfig as all policies</td></tr>
+<tr><td>Data leakage into forecasts or tuning</td><td>Split check in pipeline; test data never read in tuning</td><td>Train before validation before test; frozen settings for experiments</td></tr>
+<tr><td>Unfair baseline tuning</td><td>Tuning grid logs differ between policies</td><td>Same grid procedure and YAML record for every policy</td></tr>
+<tr><td>Quantile crossing</td><td>Monotonicity check on forecast files</td><td>Isotonic regression post-processing</td></tr>
+<tr><td>ACI oscillation</td><td>α trace oscillates</td><td>Reduce γ from 0.01 to 0.005; report value used</td></tr>
+<tr><td>Too few series for significance</td><td>Series count below 20</td><td>State as limitation; report effect sizes</td></tr>
+<tr><td>Selective metric reporting</td><td>Results table missing any metric or policy</td><td>Report all metrics for all policies, including losses</td></tr>
+<tr><td>Overclaiming novelty over BACC</td><td>Paper draft review</td><td>Use the four-axis positioning in Section 10</td></tr>
+<tr><td>Scope creep</td><td>Optional experiments started before v0.1-mvp</td><td>Core experiments fixed; optional only after tag</td></tr>
+<tr><td>Irreproducible results</td><td>Fresh clone run fails</td><td>Pinned uv lockfile; data downloaded by script; figures generated from saved results</td></tr>
+<tr><td>Demo fails at presentation</td><td>Pre-presentation rehearsal</td><td>Recorded backup and static Pareto plot as fallback</td></tr>
+</table>
+
+<h2>10. Positioning against BACC</h2>
+<table>
+<tr><th>Axis</th><th>BACC</th><th>CQ-Scale</th></tr>
+<tr><td>Target risk</td><td>Violation-budget pacer with asymmetric steps</td><td>Newsvendor ratio τ* from cost ratio</td></tr>
+<tr><td>Delay</td><td>1 min; one 2 min test</td><td>Systematic sweep 0 s to 10 min</td></tr>
+<tr><td>Comparison</td><td>Pairwise savings where both comply</td><td>Full Pareto fronts with tuned baselines</td></tr>
+<tr><td>Predictability</td><td>Not analysed</td><td>Results broken down by traffic label</td></tr>
+</table>
+<p>Both use conformal-style calibration; calibration alone is not claimed as new.</p>
+
+<h2>11. Build plan (feature by feature, with blockers and unblock actions)</h2>
+<p class="meta">Work through in order. Each row lists what must be true before starting (Needs), what currently blocks it, and the action that clears the block.</p>
+<div class="wrap"><table>
+<tr><th>#</th><th>Feature</th><th>Needs</th><th>Blocker</th><th>Unblock action</th><th>Done when</th></tr>
+<tr><td>1</td><td>Repository, layout, branch protection, CI</td><td>Nothing</td><td>No repo exists</td><td>Create repo; add folder layout, pyproject.toml, pytest workflow; protect main</td><td>CI runs green on empty test suite</td></tr>
+<tr><td>2</td><td>Literature positioning</td><td>1</td><td>Full BACC text and core references not yet read</td><td>Read BACC (arXiv 2606.20575) and core references; write gap note from Section 10</td><td>Gap note saved in docs/</td></tr>
+<tr><td>3</td><td>Interface contracts (docs/interfaces.md)</td><td>1</td><td>Growth window for the no-predictor baseline undefined</td><td>Decide growth window and validation length before coding; write them in interfaces.md</td><td>Four interfaces and the baseline definition written</td></tr>
+<tr><td>4</td><td>Dependencies</td><td>1</td><td>Versions not pinned</td><td>pyproject.toml with Python 3.11, pandas, numpy, scipy, matplotlib; uv lock</td><td><code>uv sync</code> succeeds</td></tr>
+<tr><td>5</td><td>Data download</td><td>4</td><td>Dataset location and checksums not recorded</td><td>Write scripts/download_azure.py with checksum verification</td><td>Re-running script is idempotent and checksums match</td></tr>
+<tr><td>6</td><td>Preprocessing and splits</td><td>5</td><td>Application selection criteria not fixed</td><td>Apply ≥ 1000 invocation filter; pick 20–30 apps across types; write configs/splits.yaml</td><td>data/processed/ holds 20–30 Parquet files; splits file exists</td></tr>
+<tr><td>7</td><td>Synthetic generator</td><td>3</td><td>Parameter ranges not set</td><td>Set base rate, amplitude, trend, noise, spike ranges in config</td><td>Output format test passes; predictability controllable</td></tr>
+<tr><td>8</td><td>E0 description</td><td>6</td><td>Labelling rules not fixed</td><td>Apply the periodic/trending/bursty/sparse rules from Section 5 and record thresholds</td><td>Property table and plots in results/e0/</td></tr>
+<tr><td>9</td><td>Simulator core</td><td>4</td><td>Per-second vs per-minute step mismatch</td><td>10 s steps; minute traces held constant per minute; per-second synthetic</td><td>Hand-calculated 5-step toy trace matches output</td></tr>
+<tr><td>10</td><td>Delay, detection, cooldown, billing</td><td>9</td><td>Detection window and check interval defaults</td><td>Use 60 s window, 15 s check, cooldowns 60 s up / 300 s down; test per-second 60 s minimum and per-hour billing</td><td>Billing and invariant tests pass</td></tr>
+<tr><td>11</td><td>Erlang-C latency</td><td>10</td><td>Reference implementation not chosen</td><td>Erlang-B recursion; check against published values for c = 1, 5, 10, 50; use corrected p95 formula</td><td>Reference tests pass</td></tr>
+<tr><td>12</td><td>Oracle</td><td>11</td><td>Oracle sized only for capacity</td><td>Size for SLO under same delay and SimConfig</td><td>Zero delay + Oracle gives zero violations</td></tr>
+<tr><td>13</td><td>Forecasters and ACI</td><td>6</td><td>ACI step size and coverage target</td><td>γ = 0.01 (reduce to 0.005 if oscillating); save all forecasts to Parquet</td><td>Coverage within ±2–3 points on validation, or γ adjusted and reported</td></tr>
+<tr><td>14</td><td>Policies</td><td>12, 13</td><td>No-predictor baseline unspecified until row 3 done</td><td>Implement policies in Section 4 against the simulator</td><td>Each policy passes unit tests; policy interface matches interfaces.md</td></tr>
+<tr><td>15</td><td>Tuning on validation</td><td>14</td><td>Grid cost in time</td><td>Keep grid per Section 4; joblib; YAML record</td><td>configs/tuned_policies.yaml produced</td></tr>
+<tr><td>16</td><td>E1, E2, E3, E4, E6 runs</td><td>15</td><td>Test split must stay untouched until final run</td><td>Run once with frozen settings</td><td>results/ folders populated</td></tr>
+<tr><td>17</td><td>Statistics and figures</td><td>16</td><td>Series not independent (aggregates overlap)</td><td>State limitation; run Wilcoxon with Holm, effect sizes, CIs; figures only from scripts</td><td>All figures regenerate with one command</td></tr>
+<tr><td>18</td><td>Paper (IEEE, 6–8 pages)</td><td>Literature note, results</td><td>Writing starts late if left to the end</td><td>Draft Problem Setup and Simulator while building; Limitations written as you go</td><td>All numbers traced to scripts</td></tr>
+<tr><td>19</td><td>Slides and demo</td><td>17</td><td>Demo can fail on stage</td><td>Record a backup video; keep static Pareto plot as fallback</td><td>Deck of about 14 slides plus backup</td></tr>
+<tr><td>20</td><td>Release</td><td>18, 19</td><td>Clean-clone run not yet done</td><td>Run README from fresh clone; tag v1.0-paper</td><td>Fresh-clone run reproduces headline figure</td></tr>
+</table></div>
+
+<h2>12. Scope control</h2>
+<div class="box">
+<p><strong>Core (must finish):</strong> Azure trace and synthetic traffic; SeasonalNaive and LightGBM (plus AutoETS if time allows); Tuned Reactive, Cost-Calibrated Reactive, Point-Forecast Predictive, CQ-Scale, Oracle; E0–E4 short form, E1, E2, E3, E6; statistical tests; paper and slides.</p>
+<p><strong>Cut first if time runs short, in this order:</strong> E9, E7, E5; Azure VM trace; reactive thresholds; LSTM and Chronos-Bolt; AutoETS.</p>
+<p><strong>Out of scope:</strong> reinforcement-learning autoscalers, spot pricing, multi-cloud, joint CPU and memory scaling, paid cloud deployment.</p>
+</div>
+
+<h2>13. Open decisions (record the chosen value in configs)</h2>
+<ul>
+<li>Exact c_u and c_o values used for the headline comparison (sweep through τ in tuning).</li>
+<li>Per-server service rate μ (planned at 100 rps; conversion from per-minute Azure counts stated in the paper).</li>
+<li>Exact growth window for the no-predictor baseline.</li>
+<li>Whether AutoETS is included in the core comparison.</li>
+</ul>
+
+<h2>14. Sources and provenance</h2>
+<p class="meta">Built from: Project Context Document (Cost-Calibrated Quantile Autoscaling), Two-Person Action Plan, Step-by-Step Action Plan, and BACC paper notes. Where the sources disagreed, this document uses the action plan for procedure and states the choice. Reference list follows the context document (references [1]–[11]).</p>
+
+</main>
+</body>
+</html>

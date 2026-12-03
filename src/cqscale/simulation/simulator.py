@@ -7,8 +7,7 @@ a given traffic trace and scaling policy.
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -23,7 +22,7 @@ class SimConfig:
 
     # Server parameters
     mu: float = 100.0  # service rate per server (requests/sec)
-    slo_p95: float = 0.5  # SLO threshold for p95 latency (seconds)
+    slo_p95: float = 0.3  # SLO threshold for p95 latency (seconds)
 
     # Delay parameters
     provisioning_delay_s: int = 60  # seconds to spin up a new server
@@ -362,13 +361,15 @@ class Simulator:
     def _build_state(self) -> dict:
         """Build the state dict the policy sees."""
         idx = self._step_idx
-        demand = float(self._trace[idx]) if self._trace is not None and idx < len(self._trace) else 0.0
+        has_trace = self._trace is not None and idx < len(self._trace)
+        demand = float(self._trace[idx]) if has_trace else 0.0
         active = self._count_active(idx) if self._servers else self.config.min_instances
 
         # Build recent history from results
         history = [r.demand for r in self._results[-20:]] if self._results else []
 
-        ts = self._timestamps[idx] if self._timestamps and idx < len(self._timestamps) else datetime.now()
+        has_ts = self._timestamps and idx < len(self._timestamps)
+        ts = self._timestamps[idx] if has_ts else datetime.now()
 
         return {
             "current_instances": active,
