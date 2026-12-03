@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phase 5: Paper, Slides and Release (CQ-Scale SRE)</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.warn { color: var(--warn); }
+ol, ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Phase 5: Paper, Slides and Release</h1>
+<p class="meta">CQ-Scale · SRE document · Build plan rows 18–20 · Two-person plan Weeks 11–14 · Single executor · Version 1.0</p>
+
+<h2>1. Purpose and exit criteria</h2>
+<p>Phase 5 turns the frozen results into a paper, a presentation, and a tagged release that a stranger can reproduce. It adds no new experiments. Its quality test is whether every number in the paper and on the slides can be traced to a file, and whether a fresh clone reproduces the headline figure with the README alone.</p>
+<div class="box">
+<p><strong>Entry criteria:</strong> Phase 4 exit criteria all hold; results, statistics, figures and hypothesis verdicts exist; v0.1-mvp is tagged, or the MVP experiments are complete and the tag is about to be created.</p>
+<p><strong>Exit criteria (all must hold):</strong></p>
+<ol>
+<li>The paper is in IEEE conference format, 6 to 8 pages including references, and compiles from a clean checkout.</li>
+<li>Every section in Section 3 is present and complete. The Limitations section is written and matches the list in Phase 4, Section 5.</li>
+<li>Every number in the text, tables, and figure captions matches a file in <code>results/</code>; a checking script or manual table confirms this.</li>
+<li>The reference list has 10 to 15 entries, each verified; no placeholder entries remain.</li>
+<li>The slide deck has the structure in Section 4, with the live demo and a recorded backup.</li>
+<li>A fresh clone, following only the README, reproduces the headline E2 figure.</li>
+<li>Tags v0.1-mvp and v1.0-paper exist and point to commits from which the paper's numbers can be regenerated.</li>
+</ol>
+</div>
+
+<h2>2. Architecture of the release</h2>
+<div class="box mono">
+Repository (tagged v1.0-paper)<br>
+&nbsp;&nbsp;├── src/, scripts/, configs/, tests/ &nbsp;(code and frozen configs)<br>
+&nbsp;&nbsp;├── results/ &nbsp;(regenerated; not committed, or committed as release artefact only)<br>
+&nbsp;&nbsp;├── paper/ &nbsp;(LaTeX source, IEEEtran; figures copied from results/figures/)<br>
+&nbsp;&nbsp;├── slides/ &nbsp;(deck source; demo script; backup video)<br>
+&nbsp;&nbsp;└── docs/ &nbsp;(interfaces, gap statement, hypothesis verdicts, this document set)<br>
+Single command: regenerate figures → build paper → result files and figures match the paper's numbers
+</div>
+
+<h2>3. Paper</h2>
+<h3>3.1 Structure and length</h3>
+<table>
+<tr><th>Section</th><th>Content</th><th>Source</th></tr>
+<tr><td>1. Introduction</td><td>The problem; the gap statement (max 150 words); three contributions; paper organisation</td><td><code>docs/gap_statement.md</code>, Context §4</td></tr>
+<tr><td>2. Related Work</td><td>Literature table (Table 1) with BACC and at least the other core references; positioning on the four axes</td><td>Literature table, BACC reading note</td></tr>
+<tr><td>3. Method</td><td>Four CQ-Scale parts with equations: forecast horizon, newsvendor quantile, ACI update, billing-aware scale-in</td><td>Phase 3, Sections 3.2–3.4</td></tr>
+<tr><td>4. Experimental Setup</td><td>Simulator (with the corrected p95 approximation labelled); data; traffic sets; policies; tuning protocol; metrics</td><td>Phases 1–3</td></tr>
+<tr><td>5. Results</td><td>E1 (accuracy), E2 (main Pareto), E3 (delay), E4 (cost ratio and billing), E6 (ablation); statistics</td><td>Phase 4 outputs</td></tr>
+<tr><td>6. Discussion</td><td>Where CQ-Scale helps and where it does not; hypothesis verdicts; what the results mean for an operator</td><td><code>docs/hypothesis_verdicts.md</code></td></tr>
+<tr><td>7. Conclusion</td><td>Key findings; future work (LSTM, Chronos, Kubernetes emulation, spike experiments)</td><td>Results</td></tr>
+<tr><td>References</td><td>10 to 15 verified entries</td><td>Context document reference list, checked</td></tr>
+</table>
+<p class="meta">Target 6 to 7 pages of body text. Move extra tables and optional experiments to an appendix.</p>
+
+<h3>3.2 Equations to include</h3>
+<ul>
+<li>Newsvendor critical ratio: τ* = c_u / (c_u + c_o).</li>
+<li>ACI update: α<sub>t+1</sub> = α<sub>t</sub> + γ(α − err<sub>t</sub>).</li>
+<li>Erlang-C wait probability: C(c, A) with the Erlang-B recursion stated.</li>
+<li>Waiting-time tail and p95 approximation: t95 = ln(20 · C) / (cμ − λ), with the response-time approximation stated as an approximation.</li>
+<li>HPA rule: desired = ceil(current × utilisation ÷ target utilisation).</li>
+</ul>
+
+<h3>3.3 Writing order</h3>
+<ol>
+<li>Experimental Setup first: it is the most factual and most checkable.</li>
+<li>Results next, with each table and figure written from its file, not from memory.</li>
+<li>Method, then Related Work, then Introduction and Conclusion, which depend on the results.</li>
+<li>Limitations and Discussion last, but with the Limitations list in Phase 4 Section 5 open beside them so none are dropped.</li>
+</ol>
+
+<h3>3.4 Number-check procedure</h3>
+<p>Before the release tag, every number in the paper is checked. Make a table of paper number, source file, and the cell or field it came from. Any number without a source row is removed or regenerated. Figure captions are checked the same way.</p>
+
+<h2>4. Slides and demo</h2>
+<ul>
+<li><strong>Deck structure (about 14 slides):</strong> title and team; the problem with a reactive-versus-predictive picture; research question and hypotheses; what is already known (literature positioning); CQ-Scale method (two slides, the four parts with equations); experimental setup; main results (Pareto front and headline numbers, two slides); delay sensitivity; ablation; limitations and honest takeaways; live demo; conclusion and future work.</li>
+<li><strong>Slide content rule:</strong> every number on a slide appears in the paper, with the same value.</li>
+<li><strong>Live demo:</strong> a local script replays a pre-selected two-hour synthetic trace with a clear spike. It shows demand, active servers and p95 latency updating over time, with a switch between two or three policies (for example Tuned Reactive, CQ-Scale, Oracle). It needs no cloud account.</li>
+<li><strong>Backup:</strong> a screen recording of the demo, and the static E2 Pareto plot as a slide, in case the live demo fails.</li>
+<li><strong>Dress rehearsal:</strong> run the full presentation once from the recorded demo and once with the live demo on the presentation machine.</li>
+</ul>
+
+<h2>5. How to build the release</h2>
+<ol>
+<li><strong>Paper build (row 18).</strong> Create <code>paper/</code> with the IEEEtran template. Copy figure PDFs from <code>results/figures/</code> with a script, not by hand. Build with the LaTeX toolchain used in the repository's README.</li>
+<li><strong>Number check.</strong> Complete the procedure in Section 3.4 and commit the table as <code>docs/number_check.csv</code>.</li>
+<li><strong>Slides (row 19).</strong> Build the deck from the structure in Section 4. Export to PDF as a fallback copy.</li>
+<li><strong>Demo (row 19).</strong> Write <code>scripts/live_demo.py</code> with the trace and policy switch. Record the backup video. Test it on the presentation machine, not only the development machine.</li>
+<li><strong>Clean clone check (row 20).</strong> Clone the repository into an empty directory on a machine that has not been used for the project, or a fresh user account. Follow only the README. Run the figure command and compare the output with <code>paper/</code> figures byte-for-byte or by checksum.</li>
+<li><strong>Tags.</strong> Tag <code>v0.1-mvp</code> when E0–E3 and E6 are complete and the paper draft is complete. Tag <code>v1.0-paper</code> after the number check and clean clone check pass. Record both tag commit hashes in the README.</li>
+<li><strong>Optional extensions.</strong> Only after v0.1-mvp, and in this order if time allows: E4 full version if the short form was insufficient, E5, E9. Each is added on a branch, reported in an appendix, and does not change the main results.</li>
+</ol>
+
+<h2>6. Limitations and restrictions</h2>
+<h3>6.1 Limitations to state in the paper and on the slides</h3>
+<ul>
+<li>The M/M/c latency model is a simplification; latency values are relative.</li>
+<li>Fourteen days of one sampled trace; weekly and seasonal patterns are not learnable.</li>
+<li>Sub-minute conclusions rest on synthetic traffic.</li>
+<li>No real cloud deployment.</li>
+<li>The newsvendor rule is a single-period heuristic applied repeatedly.</li>
+<li>Aggregated series overlap and are not independent.</li>
+<li>Statistical power is moderate with 20 to 30 series.</li>
+</ul>
+
+<h3>6.2 Restrictions</h3>
+<ul>
+<li>No new experiment result is added to the paper after the number check starts.</li>
+<li>No claim of novelty for any single component. The contribution is the combination and the controlled, Pareto-based evaluation.</li>
+<li>No reference is included without its link or DOI checked.</li>
+<li>No figure is edited by hand.</li>
+<li>No tag is moved after publication. A correction is a new commit and, if needed, a new tag.</li>
+<li>Repository, paper, and slides never include raw data or the confirmation applications' identities beyond what the paper states.</li>
+</ul>
+
+<h2>7. Verification</h2>
+<table>
+<tr><th>Check</th><th>Pass condition</th></tr>
+<tr><td>Paper compiles</td><td>Clean build with no undefined references or citations</td></tr>
+<tr><td>Page count</td><td>6 to 8 pages including references</td></tr>
+<tr><td>Number check</td><td>Every number in paper and slides has a source row</td></tr>
+<tr><td>Figure reproduction</td><td>Single command regenerates figures with identical checksums</td></tr>
+<tr><td>Clean clone</td><td>README-only run completes on a fresh environment</td></tr>
+<tr><td>Demo</td><td>Runs live on presentation machine; backup video plays</td></tr>
+<tr><td>Tags</td><td>v0.1-mvp and v1.0-paper exist; hashes recorded in README</td></tr>
+<tr><td>References</td><td>10 to 15 entries, each with a verified link or DOI</td></tr>
+</table>
+
+<h2>8. Failure modes and unblocking</h2>
+<table>
+<tr><th>Problem</th><th>Unblock action</th></tr>
+<tr><td>Paper over page limit</td><td>Move optional experiment tables and extra plots to an appendix; shorten Related Work to the literature table plus positioning paragraph</td></tr>
+<tr><td>Number in text differs from file</td><td>Fix from the file; regenerate the sentence; re-run the number check for that section</td></tr>
+<tr><td>Clean clone run fails</td><td>Read the error; fix the README or the pinned environment; re-run; record the fix in the release notes</td></tr>
+<tr><td>Figure checksum differs</td><td>Check font and matplotlib version pins; check for timestamps embedded in PDFs; fix in the figure script</td></tr>
+<tr><td>Live demo crashes</td><td>Switch to the backup video and the static Pareto slide; do not debug live</td></tr>
+<tr><td>Reference cannot be verified</td><td>Remove it; replace only with a verified source</td></tr>
+<tr><td>A reviewer finds an unacknowledged limitation</td><td>Add it to the Limitations section and the number check; do not argue it away</td></tr>
+<tr><td>Time runs out before v1.0-paper</td><td>Release v0.1-mvp with an honest draft and list the missing items in the README</td></tr>
+</table>
+
+<h2>9. Definition of done for the project</h2>
+<div class="box">
+<ul>
+<li>Phases 0 to 5 exit criteria all hold.</li>
+<li>Tests pass in a fresh clone.</li>
+<li>Paper, slides and demo are complete; the backup exists.</li>
+<li>Tags v0.1-mvp and v1.0-paper are in place.</li>
+<li>Every result, figure, and number traces to the repository.</li>
+<li>Limitations and negative results, where they occurred, are stated in the paper and on the slides.</li>
+</ul>
+</div>
+
+</main>
+</body>
+</html>

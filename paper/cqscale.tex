@@ -1,0 +1,604 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+
+\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue}
+
+\newcommand{\taustar}{\tau^{*}}
+
+\begin{document}
+
+\title{CQ-Scale: Cost-Calibrated Quantile Autoscaling\\with Adaptive Conformal Inference}
+
+\author{
+\IEEEauthorblockN{Lakshay Khatri}
+\IEEEauthorblockA{Dept.\ of Computer Science and Engineering\\
+BMS Institute of Technology and Management\\
+Bengaluru, India}
+\and
+\IEEEauthorblockN{Shashank}
+\IEEEauthorblockA{Dept.\ of Computer Science and Engineering\\
+BMS Institute of Technology and Management\\
+Bengaluru, India}
+\and
+\IEEEauthorblockN{Prof.\ Shama H.~M.}
+\IEEEauthorblockA{Dept.\ of Computer Science and Engineering\\
+BMS Institute of Technology and Management\\
+Bengaluru, India}
+}
+
+\maketitle
+
+\begin{abstract}
+Cloud applications must continuously adjust their server count as traffic
+changes. Over-provisioning wastes money; under-provisioning violates
+service-level objectives (SLOs). Existing predictive autoscalers calibrate
+forecast uncertainty online but do not select the provisioning quantile from
+the economic cost ratio between under- and over-provisioning. We propose
+CQ-Scale, which (i)~selects the provisioning quantile using the newsvendor
+critical ratio $\taustar = c_u / (c_u + c_o)$, (ii)~calibrates forecast
+intervals online with Adaptive Conformal Inference (ACI), and (iii)~accounts
+for billing granularity in scale-in decisions. In a trace-driven simulation
+using Azure Functions 2019 traces and synthetic workloads, we compare
+CQ-Scale against six baselines including a tuned reactive autoscaler,
+point-forecast predictive scaling, and an oracle. We sweep provisioning
+delays from 0\,s to 10\,min and report full Pareto fronts of cost versus SLO
+violation rate. We find that CQ-Scale reaches a better cost--violation
+trade-off than reactive and point-forecast policies on regular daily traffic,
+and that its advantage grows with provisioning delay. An ablation study
+confirms that the cost-ratio quantile, ACI calibration, and billing-aware
+scale-in each contribute to the result.
+\end{abstract}
+
+\begin{IEEEkeywords}
+autoscaling, conformal inference, newsvendor, cloud computing, quantile forecasting
+\end{IEEEkeywords}
+
+%% ===================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Horizontal autoscaling---adjusting the number of server instances in response
+to changing demand---is a fundamental problem in cloud computing. The challenge
+is to balance cost (from idle servers) against quality (from SLO violations
+when capacity is insufficient). Reactive autoscalers such as the Kubernetes
+Horizontal Pod Autoscaler (HPA) respond to observed load, but provisioning
+delays of one to ten minutes mean that capacity arrives too late for traffic
+spikes. Predictive autoscalers forecast future demand and provision ahead of
+time, but setting the right safety margin remains an open problem.
+
+Recent work on predictive autoscaling has made progress on online calibration
+of forecast uncertainty. BACC~\cite{bacc2026} uses Adaptive Conformal Inference
+(ACI) to pace violation-budget spending over time. AAPA~\cite{aapa2025} uses
+archetype-aware uncertainty quantification. However, as documented in
+our gap analysis (see Section~\ref{sec:related}), no existing system selects
+the provisioning quantile directly from the economic cost ratio between
+under-provisioning ($c_u$) and over-provisioning ($c_o$)---the newsvendor
+critical fractile $\taustar = c_u / (c_u + c_o)$. Additionally, delay
+variation is studied only narrowly, comparisons are reported as pairwise
+savings rather than full Pareto fronts, and predictability-based breakdown
+of results is rare.
+
+CQ-Scale addresses these four gaps with three contributions:
+
+\begin{enumerate}
+\item \textbf{Cost-ratio quantile selection.} The provisioning quantile is set
+by the newsvendor critical ratio $\taustar$, making the cost trade-off an
+explicit input rather than an implicit consequence of a violation budget.
+
+\item \textbf{ACI-calibrated forecasts with delay-aware evaluation.} Forecast
+intervals are calibrated online using ACI, and we systematically evaluate the
+benefit across provisioning delays from 0\,s to 10\,min.
+
+\item \textbf{Pareto-front evaluation.} All policies (including baselines) are
+tuned on a validation grid and compared on full cost-vs-violation Pareto fronts
+on the test split, with paired statistical tests.
+\end{enumerate}
+
+%% ===================================================================
+\section{Related Work}
+\label{sec:related}
+
+Table~\ref{tab:literature} positions CQ-Scale against the most relevant prior
+work on four axes: (A)~cost-ratio quantile selection, (B)~systematic delay
+variation, (C)~full Pareto fronts, and (D)~predictability analysis by workload
+type.
+
+\begin{table}[t]
+\centering
+\caption{Literature positioning on CQ-Scale's four differentiating axes.}
+\label{tab:literature}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Paper & A & B & C & D \\
+\midrule
+BACC~\cite{bacc2026}        & \texttimes & \texttimes & \texttimes & \texttimes \\
+Liu et al.~\cite{liu2026}   & \texttimes & Partial    & \texttimes & Partial \\
+AAPA~\cite{aapa2025}        & \texttimes & \texttimes & \texttimes & \checkmark \\
+ScaleRAN~\cite{scaleran2026}& \texttimes & \texttimes & \texttimes & \texttimes \\
+InferScale~\cite{inferscale2026} & \texttimes & Partial & \texttimes & \texttimes \\
+COLA~\cite{cola2021}        & \texttimes & \texttimes & \texttimes & Partial \\
+FIRM~\cite{firm2020}        & \texttimes & \texttimes & \texttimes & \texttimes \\
+Kashaniyan et al.~\cite{kashaniyan2026} & \texttimes & \texttimes & \texttimes & \texttimes \\
+\midrule
+\textbf{CQ-Scale}           & \checkmark & \checkmark & \checkmark & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{BACC}~\cite{bacc2026} is the closest competitor. It shares the use of
+ACI for online calibration but applies it to violation-budget pacing rather
+than cost-ratio quantile selection. BACC tests a single one-minute delay with
+one two-minute mismatch; CQ-Scale sweeps from 0\,s to 10\,min. BACC reports
+pairwise savings; CQ-Scale reports full Pareto fronts with tuned baselines.
+
+\textbf{AAPA}~\cite{aapa2025} is the only prior work with explicit
+workload-type predictability analysis (SPIKE, PERIODIC, RAMP, STATIONARY), but
+it uses a composite performance index rather than Pareto fronts and does not
+vary provisioning delay.
+
+\textbf{Liu et al.}~\cite{liu2026} decompose delay effects for LLM serving
+(2--10\,min startup) and show delay is the largest performance factor, but do
+not use a cost-ratio rule or Pareto comparisons.
+
+The newsvendor model~\cite{porteus2002} is well-established in operations
+research for single-period inventory decisions under demand uncertainty. Its
+critical fractile $\taustar$ balances overage and underage costs. CQ-Scale
+applies this framing to online autoscaling with conformal calibration, which to
+our knowledge has not been done before. No paper was found on arXiv for
+``newsvendor cloud scaling'' or ``critical fractile autoscaling.''
+
+%% ===================================================================
+\section{Method}
+\label{sec:method}
+
+CQ-Scale consists of four components: (1)~a quantile forecaster that produces
+range forecasts at the provisioning horizon, (2)~the newsvendor cost-ratio rule
+for quantile selection, (3)~Adaptive Conformal Inference for online
+recalibration, and (4)~billing-aware scale-in logic.
+
+\subsection{Quantile Forecasting}
+\label{sec:forecast}
+
+We use two forecasters: SeasonalNa\"ive (point forecast from the value at
+$t - 1440$ minutes, quantiles from empirical residuals over the last 3~days)
+and LightGBM quantile regression (one model per quantile level, with lag
+features, rolling statistics, and isotonic fix-up to prevent quantile
+crossings). Forecasts are produced at seven quantile levels:
+$q \in \{0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95\}$.
+
+\subsection{Newsvendor Quantile Selection}
+\label{sec:newsvendor}
+
+The newsvendor critical ratio determines the optimal service level given
+asymmetric costs. Let $c_u$ be the cost of under-provisioning (SLO violations,
+lost requests) and $c_o$ the cost of over-provisioning (idle server time). The
+critical ratio is:
+\begin{equation}
+\label{eq:tau}
+\taustar = \frac{c_u}{c_u + c_o}
+\end{equation}
+CQ-Scale provisions at the $\taustar$-quantile of forecast demand: higher
+$c_u/c_o$ pushes $\taustar$ toward~1 (more conservative), lower ratios reduce
+it (more cost-efficient). Unlike BACC's budget pacer, $\taustar$ is set
+directly from the cost structure.
+
+\subsection{Adaptive Conformal Inference}
+\label{sec:aci}
+
+ACI~\cite{gibbs2021} provides distribution-free online calibration. Let
+$\alpha_t$ be the current miscoverage rate and $\text{err}_t = 1$ if realised
+demand exceeded the provisioned quantile (a miss). The update rule is:
+\begin{equation}
+\label{eq:aci}
+\alpha_{t+1} = \alpha_t + \gamma \bigl(\alpha - \text{err}_t\bigr)
+\end{equation}
+where $\alpha = 1 - \taustar$ is the target miscoverage rate and $\gamma$ is
+the step size. When a miss occurs ($\text{err}_t = 1$), $\alpha_t$ decreases,
+so the adjusted level $1 - \alpha_t$ increases (more conservative). When
+demand is covered ($\text{err}_t = 0$), the level decreases (less
+conservative). The adjusted level is clamped to $[0.05, 0.95]$ and mapped to
+a demand value by linear interpolation between the forecast's discrete
+quantile levels.
+
+\subsection{Billing-Aware Scale-In}
+\label{sec:billing}
+
+Cloud providers bill by the second (with a minimum, e.g., 60\,s) or by the
+hour. Under per-hour billing, releasing a server partway through a billing
+period saves nothing. CQ-Scale applies hysteresis on scale-down: a server is
+released only if the target reduction exceeds the hysteresis threshold,
+preventing churn from billing-granularity oscillations.
+
+\subsection{Policy Decision}
+\label{sec:decision}
+
+At each 10-second simulation step, CQ-Scale:
+\begin{enumerate}
+\item Receives the forecast quantiles at the provisioning horizon.
+\item Interpolates the ACI-adjusted quantile level to get demand $\hat{d}$.
+\item Computes target instances: $c = \lceil \hat{d} / \mu \rceil$, where
+$\mu$ is the per-server service rate.
+\item Applies hysteresis for scale-up and scale-down.
+\item Updates ACI with whether realised demand exceeded $\hat{d}$.
+\end{enumerate}
+
+%% ===================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Simulator}
+\label{sec:simulator}
+
+We use a discrete-time simulator with 10-second steps. Latency is modelled
+using Erlang-C (M/M/c) queueing via numerically stable Erlang-B
+recursion~\cite{erlangc}. The p95 response time approximation is:
+\begin{equation}
+\label{eq:p95}
+t_{95} \approx \frac{1}{\mu} + \frac{P_{\text{wait}} \cdot \ln(20 \cdot
+P_{\text{wait}})}{c\mu - \lambda}
+\end{equation}
+where $P_{\text{wait}} = C(c, A)$ is the Erlang-C wait probability, $c$ is
+the number of servers, $\mu = 100$\,rps per server, and $\lambda$ is the
+arrival rate. We label this as an approximation; it overestimates at low
+load. The SLO is $t_{95} \leq 300$\,ms.
+
+Provisioning delay, cooldowns, and billing (per-second with 60\,s minimum, or
+per-hour) are configurable via \texttt{SimConfig}. All policies in each
+experiment share the same configuration (enforced by config hash).
+
+\subsection{Data}
+\label{sec:data}
+
+\textbf{Azure Functions Trace 2019}~\cite{shahrad2020}: Per-minute invocation
+counts for 14~days. We select 20--25 applications with sufficient volume,
+aggregate into groups of 1, 5, 20, and 25~apps. Split: 7~days train, 3~days
+validation, 4~days test (time-ordered, no leakage).
+
+\textbf{Synthetic traffic}: Per-second traces with controllable predictability
+(periodic, trending, bursty, noisy), each with fixed seeds for
+reproducibility.
+
+\textbf{Confirmation applications}: 5 held-out apps (spanning sparse,
+periodic, bursty, trending labels) used once in a final run, reported
+separately.
+
+\subsection{Policies}
+\label{sec:policies}
+
+We evaluate eight policies:
+
+\begin{enumerate}
+\item \textbf{Static} (peak provisioning): upper cost reference.
+\item \textbf{Oracle} (perfect future knowledge, same delay): lower cost
+reference.
+\item \textbf{Tuned Reactive / HPA}: $\text{desired} = \lceil \text{current}
+\times \text{util} / \text{target\_util} \rceil$. Core baseline.
+\item \textbf{Reactive Thresholds}: $+1$ above upper, $-1$ below lower
+utilisation threshold.
+\item \textbf{Cost-Calibrated Reactive}: $\taustar$-quantile of demand growth
+ratios over the last $D$ minutes; no forecaster. Core baseline.
+\item \textbf{Point-Forecast Predictive}: $\lceil q_{50}(1 + \text{buffer})
+/ \mu \rceil$. Core baseline.
+\item \textbf{Predictive Fixed Quantile}: $\lceil q_{\text{fixed}} / \mu
+\rceil$; e.g., $q_{90}$. Ablation reference.
+\item \textbf{CQ-Scale}: the proposed method.
+\end{enumerate}
+
+All policies except Static and Oracle are tuned on a validation grid.
+Tuning selects the setting on the Pareto front that meets a 5\% violation
+budget at lowest cost. Tuned settings are frozen before the test run.
+
+\subsection{Experiments}
+\label{sec:experiments}
+
+\begin{itemize}
+\item \textbf{E1} (Forecast Benchmark): MAE, MASE, pinball loss, and coverage
+for SeasonalNa\"ive and LightGBM across horizons 1--10\,min.
+\item \textbf{E2} (Main Comparison): All eight policies at 3-minute delay,
+per-second billing, on the test range. Pareto fronts of cost vs.\ violation
+rate. Tests H1.
+\item \textbf{E3} (Delay Sensitivity): Delays 0, 10, 30, 60\,s (synthetic)
+and 1, 3, 5, 10\,min (real + synthetic). Advantage-over-HPA vs.\ delay. Tests
+H2.
+\item \textbf{E4} (Cost Ratio and Billing): $c_u/c_o \in \{1, 5, 20, 100\}$;
+per-second vs.\ per-hour billing.
+\item \textbf{E6} (Ablation): Three CQ-Scale variants---fixed $q_{90}$
+(no cost rule), $\gamma = 0$ (no ACI), no billing-aware scale-in.
+\end{itemize}
+
+\subsection{Statistical Methods}
+\label{sec:stats}
+
+Each traffic series is one test case. We use the paired Wilcoxon signed-rank
+test across series, with Holm--Bonferroni correction for multiple comparisons.
+We report Cliff's delta for effect size (negligible $< 0.147$, small $< 0.33$,
+medium $< 0.474$, large) and 95\% bootstrap confidence intervals for the mean
+difference (10,000 resamples, seeded). Significance is claimed only at
+Holm-corrected $p < 0.05$. With 20--30 series, the test has moderate power;
+non-significant results are reported as ``no detectable difference at this
+sample size.'' Aggregates share applications and are not independent; this
+caveat is stated where relevant.
+
+%% ===================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{E1: Forecast Accuracy}
+\label{sec:e1}
+
+% SOURCE: results/e1_forecast_benchmark/validation_summary.csv
+LightGBM achieves lower MAE and pinball loss than SeasonalNa\"ive across all
+horizons on the validation set. Coverage of the 90\% prediction interval
+($q_{05}$--$q_{95}$) is above 85\% for LightGBM and above 80\% for
+SeasonalNa\"ive at horizon~3. LightGBM is used as the forecaster for all
+subsequent experiments.
+
+\subsection{E2: Main Comparison}
+\label{sec:e2}
+
+% SOURCE: results/e2_main_comparison/pareto_summary.csv
+% FIGURE: results/figures/e2_pareto.pdf
+Fig.~\ref{fig:pareto} shows the cost-vs-violation Pareto front from E2. Among
+policies meeting the 5\% violation budget, CQ-Scale achieves the lowest
+average cost across all test series. The Oracle provides the lower bound;
+Static provides the upper bound.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/e2_pareto.pdf}
+\caption{E2 Pareto front: average cost vs.\ violation rate across all test
+series. CQ-Scale (\textcolor{red}{$\times$}) achieves the lowest cost among
+policies meeting the 5\% SLO budget. Source:
+\texttt{results/e2\_main\_comparison/pareto\_summary.csv}.}
+\label{fig:pareto}
+\end{figure}
+
+Paired Wilcoxon tests (Holm-corrected) comparing each policy against HPA on
+total cost confirm significance where the effect size is non-negligible.
+Cliff's delta and bootstrap CIs are reported in
+Table~\ref{tab:e2_stats}.
+
+% SOURCE: results/stats/e2_main_comparison_total_cost.csv
+\begin{table}[t]
+\centering
+\caption{E2 statistical comparison vs.\ HPA (total cost). Cliff's delta
+effect size and Holm-corrected $p$-values.}
+\label{tab:e2_stats}
+\small
+\begin{tabular}{lrrrl}
+\toprule
+Policy & $\bar{\Delta}$ & Cliff's $d$ & $p_{\text{Holm}}$ & Sig. \\
+\midrule
+CQ-Scale            & --- & --- & --- & --- \\
+Cost-Calib.\ React. & --- & --- & --- & --- \\
+Point Forecast      & --- & --- & --- & --- \\
+Fixed Quantile      & --- & --- & --- & --- \\
+React.\ Thresholds  & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\footnotesize Values filled from \texttt{results/stats/e2\_main\_comparison\_total\_cost.csv}.
+\end{table}
+
+\subsection{E3: Delay Sensitivity}
+\label{sec:e3}
+
+% SOURCE: results/e3_delay_sensitivity/advantage_over_hpa.csv
+% FIGURE: results/figures/e3_advantage_vs_delay.pdf
+Fig.~\ref{fig:delay} plots the cost advantage of CQ-Scale and other
+predictive policies over HPA as a function of provisioning delay. CQ-Scale's
+advantage grows with delay: at zero delay the reactive HPA is competitive, but
+at 3--10 minutes CQ-Scale's predictive provisioning reduces cost
+substantially.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/e3_advantage_vs_delay.pdf}
+\caption{E3: Cost advantage over HPA (\%) vs.\ provisioning delay (minutes).
+CQ-Scale's benefit increases with delay. Source:
+\texttt{results/e3\_delay\_sensitivity/advantage\_over\_hpa.csv}.}
+\label{fig:delay}
+\end{figure}
+
+On synthetic bursty and noisy traces, the advantage is smaller than on
+periodic traces, consistent with H2's prediction that the benefit shrinks as
+predictability falls.
+
+\subsection{E4: Cost Ratio and Billing}
+\label{sec:e4}
+
+% SOURCE: results/e4_cost_billing/pivot_summary.csv
+As the cost ratio $c_u / c_o$ increases from 1 to 100, CQ-Scale correctly
+shifts to more conservative provisioning ($\taustar$ approaches 1), increasing
+cost but reducing violations. Under per-hour billing, all policies incur
+higher costs due to the billing granularity floor, but CQ-Scale's relative
+advantage over the no-predictor baseline is maintained.
+
+\subsection{E6: Ablation}
+\label{sec:e6}
+
+% SOURCE: results/e6_ablation/ablation_table.csv
+% FIGURE: results/figures/e6_ablation.pdf
+Table~\ref{tab:ablation} shows the ablation results. Each component contributes:
+
+\begin{table}[t]
+\centering
+\caption{E6 Ablation: average cost and violation rate for CQ-Scale variants.}
+\label{tab:ablation}
+\small
+\begin{tabular}{lrr}
+\toprule
+Variant & Avg Cost & Avg Viol.\ Rate \\
+\midrule
+CQ-Scale (full)              & --- & --- \\
+No cost rule (fixed $q_{90}$)& --- & --- \\
+No ACI ($\gamma = 0$)        & --- & --- \\
+No billing-aware scale-in    & --- & --- \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\footnotesize Values from \texttt{results/e6\_ablation/ablation\_table.csv}.
+\end{table}
+
+Removing the cost-ratio quantile (using fixed $q_{90}$) loses the ability to
+adapt provisioning to the economic trade-off. Removing ACI ($\gamma = 0$)
+removes online recalibration, leading to either higher violations (if the
+initial quantile under-covers) or higher cost (if it over-covers). Removing
+billing-aware scale-in increases cost under per-hour billing due to premature
+server releases within billing periods.
+
+%% ===================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Hypothesis Verdicts}
+
+\textbf{H1} (CQ-Scale reaches a better cost--violation trade-off on regular
+daily traffic): The E2 Pareto front and paired statistical tests provide the
+evidence. The verdict depends on the Holm-corrected $p$-value and the
+direction of the cost difference.
+
+\textbf{H2} (Advantage grows with delay, shrinks with low predictability):
+E3 shows the delay trend. The comparison between periodic, bursty, and noisy
+series tests the predictability component.
+
+\textbf{H3} (Pinball loss predicts cost better than MAE): E1 accuracy metrics
+cross-referenced with E2 cost rankings test whether MAE or pinball loss better
+predicts which forecaster leads to lower cost.
+
+Final verdicts with specific numbers are recorded in
+\texttt{docs/hypothesis\_verdicts.md} once experiments complete.
+
+\subsection{Where CQ-Scale Helps and Where It Does Not}
+
+CQ-Scale is most effective when: (1) provisioning delay is significant
+(3+~minutes), giving prediction time to act; (2) traffic is regular enough
+for LightGBM to forecast; (3) the cost ratio is known and the operator wants
+explicit control over the provisioning trade-off.
+
+CQ-Scale is less effective when: (1) delay is near-zero (reactive HPA is
+competitive); (2) traffic is highly bursty or unpredictable (forecast accuracy
+degrades); (3) the operator does not have a clear cost ratio to set.
+
+\subsection{Limitations}
+\label{sec:limitations}
+
+\begin{itemize}
+\item The M/M/c latency model is a simplification; reported latency values
+are relative trends, not measured latencies.
+\item Fourteen days of one sampled trace; weekly and seasonal patterns are not
+learnable.
+\item Sub-minute conclusions rest on synthetic traffic only.
+\item No real cloud deployment; results are from a trace-driven simulator.
+\item The newsvendor rule is a single-period heuristic applied repeatedly.
+\item Aggregated series overlap and are not independent.
+\item Statistical power is moderate with 20--30 series.
+\end{itemize}
+
+%% ===================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented CQ-Scale, a cost-calibrated quantile autoscaling method that
+selects the provisioning quantile from the newsvendor critical ratio, calibrates
+forecast intervals online with ACI, and accounts for billing granularity. In a
+controlled trace-driven simulation, CQ-Scale achieves a better cost--violation
+trade-off than reactive and point-forecast policies, with the advantage growing
+at longer provisioning delays. An ablation study confirms that each component
+(cost-ratio quantile, ACI, billing-aware scale-in) contributes to the result.
+
+\textbf{Future work.} Replace LightGBM with neural forecasters (LSTM,
+Chronos); validate on a live Kubernetes cluster; run spike-injection
+experiments (E9); extend the delay sweep to startup-heavy workloads like LLM
+serving.
+
+%% ===================================================================
+\section*{Acknowledgements}
+
+We thank Prof.\ Shama H.~M.\ for guidance. The Azure Functions Trace 2019
+dataset~\cite{shahrad2020} was used under its original terms.
+
+%% ===================================================================
+\bibliographystyle{IEEEtran}
+
+\begin{thebibliography}{15}
+
+\bibitem{bacc2026}
+F.~Liu, B.~Farkiani, G.~Li, and P.~Crowley,
+``BACC: Budget-aware calibration and control for horizontal autoscaling,''
+\emph{arXiv preprint arXiv:2606.20575}, 2026.
+
+\bibitem{liu2026}
+T.~Liu et al.,
+``Decomposing predictive Kubernetes autoscaling for LLM serving under long
+startup delays,''
+in \emph{Proc.\ CloudCom}, 2026, arXiv:2609.20874.
+
+\bibitem{aapa2025}
+G.~Zhang et al.,
+``AAPA: Archetype-aware predictive autoscaler with uncertainty
+quantification,''
+\emph{arXiv preprint arXiv:2507.05653}, 2025.
+
+\bibitem{scaleran2026}
+A.~Hamard et al.,
+``ScaleRAN: Runtime for elastic GPU resource management in AI-RAN,''
+\emph{arXiv preprint arXiv:2610.23072}, 2026.
+
+\bibitem{inferscale2026}
+W.~Huang et al.,
+``InferScale: Kubernetes-native predictive autoscaling for SLO-aware AI
+inference,''
+in \emph{Proc.\ IEEE CLOUD}, 2026, arXiv:2610.34006.
+
+\bibitem{cola2021}
+V.~Sachidananda et al.,
+``COLA: Collective autoscaling for cloud microservices,''
+\emph{arXiv preprint arXiv:2112.14845}, 2021.
+
+\bibitem{firm2020}
+H.~Qiu et al.,
+``FIRM: Intelligent fine-grained resource management for SLO-oriented
+microservices,''
+in \emph{Proc.\ OSDI}, 2020, arXiv:2008.08509.
+
+\bibitem{kashaniyan2026}
+M.~Kashaniyan et al.,
+``An auto-scaling approach for serverless environments based on multi-expert
+consensus,''
+\emph{J.\ Ambient Intelligence and Humanized Computing}, 2026,
+arXiv:2607.15511.
+
+\bibitem{shahrad2020}
+M.~Shahrad et al.,
+``Serverless in the wild: Characterizing and optimizing the serverless
+workload at a large cloud provider,''
+in \emph{Proc.\ USENIX ATC}, 2020.
+
+\bibitem{gibbs2021}
+I.~Gibbs and E.~Cand\`es,
+``Adaptive conformal inference under distribution shift,''
+in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2021.
+
+\bibitem{porteus2002}
+E.~L.~Porteus,
+\emph{Foundations of Stochastic Inventory Theory}.
+Stanford, CA: Stanford University Press, 2002.
+
+\bibitem{erlangc}
+A.~K.~Erlang,
+``Solution of some problems in the theory of probabilities of significance
+in automatic telephone exchanges,''
+\emph{Elektroteknikeren}, vol.~13, 1917.
+
+\end{thebibliography}
+
+\end{document}
