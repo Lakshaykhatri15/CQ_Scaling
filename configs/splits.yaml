@@ -1,0 +1,29 @@
+# Time-ordered train / validation / test split for CQ-Scale.
+# Ranges are in minutes from the start of the 14-day trace.
+# Total: 14 days = 20160 minutes.
+#   Train:      days 1-7   = minutes     0 - 10079
+#   Validation: days 8-10  = minutes 10080 - 14399
+#   Test:       days 11-14 = minutes 14400 - 20159
+
+train:
+  start_minute: 0
+  end_minute: 10080     # exclusive: [0, 10080)
+
+validation:
+  start_minute: 10080
+  end_minute: 14400     # exclusive: [10080, 14400)
+
+test:
+  start_minute: 14400
+  end_minute: 20160     # exclusive: [14400, 20160)
+
+# Confirmation applications: held out entirely from selection, tuning,
+# and model choice. Used only in the final Phase 4 run.
+# 5 apps spanning labels: sparse, periodic, bursty, trending + 1 extra.
+# Selected with seed=99 from 12,198 eligible apps not in the main set.
+confirmation_apps:
+  - 068ce3afc6c7e285792dace244dc620531fec5d148325a08b07d2b2286131fe7  # sparse
+  - 849b386623529ef075f132bcb2e388b183436d4c6f8bb38c709847cbe9bed683  # periodic
+  - b095dea0d0a7210da0481eac31aff3f2885033da3ebe6b980ac63d4463e71dc6  # trending
+  - cfccc67d83c3c4dc1dd075e77e41232282e4d7a75d2ba990152f7f8400db3514  # extra
+  - d5d6a538a6b9c3cc6312ab0f1f9b73caef5dfa704dce7e2060a3e186bd657a11  # bursty
