@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CQ-Scale: Build Roadmap</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; --ok:#2e7d4f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; --ok:#6fcf97; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; --ok:#6fcf97; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.warn { color: var(--warn); }
+.ok { color: var(--ok); }
+ol, ul { padding-left: 22px; }
+.flow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:12px 0; }
+.node { border:1px solid var(--accent); color:var(--accent); border-radius:6px; padding:6px 10px; font-size:13px; }
+.arrow { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>CQ-Scale: Build Roadmap</h1>
+<p class="meta">Single executor · Derived from the six phase SRE documents and the SRE build plan (rows 1–20) · Version 1.0</p>
+
+<h2>1. How to use this roadmap</h2>
+<p>The roadmap orders the work, names the gate that closes each phase, lists the decisions that must be made before each gate, and sets out what to cut if the schedule slips. The phase documents say how to build each part; this page says when and in what order. Nothing here adds scope.</p>
+
+<h2>2. Critical path</h2>
+<div class="flow">
+<span class="node">P0 Setup</span><span class="arrow">→</span>
+<span class="node">P1 Data</span><span class="arrow">→</span>
+<span class="node">P2 Simulator</span><span class="arrow">→</span>
+<span class="node">P3 Forecasts and policies</span><span class="arrow">→</span>
+<span class="node">P4 Experiments</span><span class="arrow">→</span>
+<span class="node">P5 Paper and release</span>
+</div>
+<p>Each phase depends on the exit criteria of the one before. The simulator (P2) is the longest dependency: every experiment and every policy result passes through it. The plan calls it the critical path, and this roadmap treats it that way.</p>
+<p>Writing runs alongside the critical path, not after it. The plan asks for these, and they are cheap to start early:</p>
+<ul>
+<li>During P0 and P1: literature table and Related Work draft, from the Phase 0 searches.</li>
+<li>During P2: Problem Setup and Simulator sections of the paper, written from <code>docs/interfaces.md</code> and the simulator tests.</li>
+<li>During P3: Method section, written from the policy definitions and the ACI update rule.</li>
+</ul>
+
+<h2>3. Milestones and gates</h2>
+<p>A gate is closed only when every exit criterion in the phase document holds. A gate that is not closed does not start the next phase; it is recorded as a blocked gate with the reason.</p>
+<div class="wrap"><table>
+<tr><th>Milestone</th><th>Closes phase</th><th>Gate passes when</th><th>Evidence to keep</th></tr>
+<tr><td>M0 Foundation ready</td><td>P0</td><td>Repository and branch protection in place; CI green on empty suite; <code>docs/interfaces.md</code> complete; gap statement and BACC reading note written</td><td>CI run link; interfaces file; gap statement</td></tr>
+<tr><td>M1 Data ready</td><td>P1</td><td>Processed per-application files, aggregates and splits exist; E0 table and plots written; fresh-clone hash check passes</td><td>Hash manifest; E0 table; <code>configs/splits.yaml</code></td></tr>
+<tr><td>M1.5 First end-to-end run</td><td>P2 (row 9)</td><td>Capacity-only simulator runs Static and Oracle on the toy trace; output matches the hand calculation</td><td>Toy-trace test output; first step CSV</td></tr>
+<tr><td>M2 Simulator green</td><td>P2</td><td>Erlang-C reference tests pass; billing and cooldown tests pass; Oracle invariant holds; full pytest green</td><td>Test report; summary JSON for a sample run</td></tr>
+<tr><td>M3 Policies tuned</td><td>P3</td><td>Forecasts saved; ACI calibration within tolerance or γ recorded; all policies pass unit tests; <code>configs/tuned_policies.yaml</code> committed</td><td>E1 table; tuning YAML; policy test report</td></tr>
+<tr><td>M4 Results frozen</td><td>P4</td><td>E1, E2, E3, E4 (short form), E6 run once on test range; statistics and figures generated; verdicts written</td><td>Results folders; <code>docs/hypothesis_verdicts.md</code>; figures from one command</td></tr>
+<tr><td>M5 MVP tag</td><td>P5 (part)</td><td>Paper draft complete; E0–E3 and E6 done; tag <code>v0.1-mvp</code></td><td>Tag; draft PDF</td></tr>
+<tr><td>M6 Release</td><td>P5</td><td>Number check complete; clean-clone run reproduces headline figure; slides and backup demo ready; tag <code>v1.0-paper</code></td><td>Number check CSV; clean-clone log; tag; slides; demo video</td></tr>
+</table></div>
+
+<h2>4. Decisions to resolve before each gate</h2>
+<p>These are the open items in the phase documents. Each has a deadline, which is the phase whose work depends on it. Record each answer in the file named in the table, with the date, before the phase starts.</p>
+<div class="wrap"><table>
+<tr><th>#</th><th>Decision</th><th>Needed by</th><th>Record in</th></tr>
+<tr><td>D1</td><td>Team: one executor. Confirm the other three members' role (optional, as decided)</td><td>Now</td><td>Roadmap, README</td></tr>
+<tr><td>D2</td><td>Evaluation scheme: rolling-origin (context) or single 7/3/4-day holdout (action plan)</td><td>Before P1 starts</td><td><code>configs/splits.yaml</code>; paper Section 4</td></tr>
+<tr><td>D3</td><td>No-predictor baseline growth window and rolling history length</td><td>M0 (as Phase 0 §4.3 requires)</td><td><code>docs/interfaces.md</code></td></tr>
+<tr><td>D4</td><td>Traffic label thresholds for E0 (sparse, bursty, periodic, trending)</td><td>Before E0 runs in P1</td><td>E0 output</td></tr>
+<tr><td>D5</td><td>Per-server service rate μ (planned 100 rps) and the per-minute to per-second conversion</td><td>Before M1.5</td><td>SimConfig YAML; paper Section 4</td></tr>
+<tr><td>D6</td><td>Erlang-C reference source (independent implementation or published table values)</td><td>Before M2</td><td><code>tests/</code> reference file</td></tr>
+<tr><td>D7</td><td>AutoETS in or out of the core comparison</td><td>Before P3 starts</td><td><code>docs/interfaces.md</code>; paper</td></tr>
+<tr><td>D8</td><td>Cost ratio values c_u and c_o for the headline comparison (τ sweep in tuning)</td><td>Before M3 tuning</td><td>Tuning YAML</td></tr>
+<tr><td>D9</td><td>E4 short form: which cost ratios and billing comparisons</td><td>Before P4 starts</td><td>E4 config</td></tr>
+<tr><td>D10</td><td>Confirmation applications: which ones are held out</td><td>Before P1 splits are written</td><td><code>configs/splits.yaml</code></td></tr>
+</table></div>
+
+<h2>5. Walking skeleton</h2>
+<p>The plan's main risk is the simulator slipping and holding everything else. To reduce that risk, get a thin version of every layer running as early as possible, then deepen each layer in turn:</p>
+<ol>
+<li><strong>Skeleton (after M1.5):</strong> data file → capacity-only simulator → Static and Oracle → one summary. Ugly, but end-to-end.</li>
+<li><strong>Add the reactive path:</strong> Tuned Reactive (HPA) with detection delay and cooldown. Still no Erlang-C.</li>
+<li><strong>Add latency (M2):</strong> Erlang-C p95 into the simulator; Oracle sized for the SLO.</li>
+<li><strong>Add the predictive path (M3):</strong> SeasonalNaive forecasts, then Point-Forecast Predictive, then LightGBM and ACI, then CQ-Scale.</li>
+<li><strong>Add experiments (M4):</strong> E2 first, since it is the main result; then E3, E6, E4; then E1 as the supporting table.</li>
+</ol>
+<p>The point of this order: at every stage something runs end to end, so a late failure in one layer does not leave nothing to show.</p>
+
+<h2>6. Schedule reference</h2>
+<p>The two-person plan allocated 14 weeks. The table below keeps that allocation as the reference schedule, with each phase's work sequenced for a single executor. Parallel work in the original plan (for example, data and simulator in Weeks 3–4) is run in sequence here, so the schedule is a guide, not a promise. If a gate closes late, use the rules in section 7.</p>
+<div class="wrap"><table>
+<tr><th>Weeks (reference)</th><th>Phase</th><th>Milestone at end</th></tr>
+<tr><td>1–2</td><td>P0 Setup, interfaces, literature</td><td>M0</td></tr>
+<tr><td>3–4</td><td>P1 Data pipeline and E0</td><td>M1</td></tr>
+<tr><td>3–6 (sequenced after P1)</td><td>P2 Simulator, including skeleton</td><td>M1.5, then M2</td></tr>
+<tr><td>5–8 (overlaps P2 tail)</td><td>P3 Forecasts, ACI, policies, tuning</td><td>M3</td></tr>
+<tr><td>9–10</td><td>P4 Experiments and statistics</td><td>M4</td></tr>
+<tr><td>11–12</td><td>P5 Paper draft; E0–E3 and E6 complete</td><td>M5 (v0.1-mvp)</td></tr>
+<tr><td>13–14</td><td>P5 Number check, clean clone, slides, demo, release</td><td>M6 (v1.0-paper)</td></tr>
+</table></div>
+
+<h2>7. If the schedule slips</h2>
+<p>Apply the cuts in this order, and stop as soon as the schedule recovers. Each cut is recorded in the README.</p>
+<ol>
+<li>Cut E9 (sudden spikes) and E7 (Kubernetes emulation). Both are optional.</li>
+<li>Cut E5 (accuracy vs cost). Keep H3 with E1 and the coverage-based argument.</li>
+<li>Cut the Azure VM trace (already optional).</li>
+<li>Cut reactive thresholds (keep HPA and Cost-Calibrated Reactive).</li>
+<li>Cut AutoETS (decision D7).</li>
+<li>Reduce E4 to a single cost ratio sweep with one billing rule.</li>
+</ol>
+<div class="box">
+<p><strong>Never cut:</strong> the Oracle invariant tests, the leakage test, the tuning-on-validation rule, the Holm correction, the number check, the clean-clone run, or the limitations section. These are what make the results credible. A paper with fewer experiments is acceptable; a paper with unverifiable numbers is not.</p>
+</div>
+<p class="warn">If the simulator (P2) is not green by the end of its reference window, stop adding anything new. Finish M2 first. Every later phase depends on it.</p>
+
+<h2>8. Risk checkpoints</h2>
+<table>
+<tr><th>Checkpoint</th><th>Question to answer</th><th>If the answer is no</th></tr>
+<tr><td>End of P1</td><td>Is the data frozen, with the hash manifest matching?</td><td>Do not start P2; fix data first</td></tr>
+<tr><td>M1.5</td><td>Does the skeleton run end to end?</td><td>Stop feature work; fix the skeleton before adding Erlang-C</td></tr>
+<tr><td>M2</td><td>Are all simulator tests green?</td><td>Stop P3; the simulator is the critical path</td></tr>
+<tr><td>M3</td><td>Are all policies tuned on validation with the same procedure?</td><td>Do not start P4; re-run tuning for every policy</td></tr>
+<tr><td>M4</td><td>Were results produced once, on test, with frozen settings?</td><td>Record the breach; re-run from M3 with a stated reason</td></tr>
+<tr><td>M5</td><td>Is the MVP scope (E0–E3, E6) complete?</td><td>Apply section 7 cuts; tag only when the MVP scope is done</td></tr>
+<tr><td>M6</td><td>Does a clean clone reproduce the headline figure?</td><td>Do not tag v1.0-paper</td></tr>
+</table>
+
+<h2>9. Definition of done</h2>
+<div class="box">
+<ul>
+<li>M0 through M6 closed, each with its evidence kept.</li>
+<li>Decisions D1 to D10 recorded.</li>
+<li>Tags <code>v0.1-mvp</code> and <code>v1.0-paper</code> exist, with hashes recorded in the README.</li>
+<li>Paper, slides, and backup demo are complete, and every number traces to a result file.</li>
+</ul>
+</div>
+
+</main>
+</body>
+</html>

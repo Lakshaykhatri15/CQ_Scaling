@@ -87,10 +87,11 @@ def p95_response_time(
     For the M/M/c queue, the CDF of response time T is:
         P(T <= t) = 1 - P_wait * exp(-(c*mu - lambda)*t) * ...
 
-    A common approximation for high percentiles:
-        T_p95 = (1/mu) + P_wait * ln(20) / (c*mu - lambda)
+    Corrected approximation (accounts for P_wait < 1):
+        T_p95 = (1/mu) + P_wait * ln(20 * P_wait) / (c*mu - lambda)
 
-    where ln(20) = -ln(1 - 0.95) = -ln(0.05).
+    when P_wait > 0 and rho < 1. The earlier ln(20) form is only
+    correct when P_wait = 1.
 
     Parameters
     ----------
@@ -113,7 +114,6 @@ def p95_response_time(
     offered_load = arrival_rate / service_rate
 
     if offered_load >= c:
-        # Overloaded: queue grows without bound
         return float("inf")
 
     mean_service_time = 1.0 / service_rate
@@ -123,7 +123,12 @@ def p95_response_time(
     if excess_capacity <= 0:
         return float("inf")
 
-    # p95: -ln(0.05) = ln(20) ~ 2.9957
-    ln_20 = math.log(20)
-    wait_component = p_wait * ln_20 / excess_capacity
+    if p_wait < 1e-12:
+        return mean_service_time
+
+    ln_term = math.log(20.0 * p_wait)
+    if ln_term <= 0:
+        return mean_service_time
+
+    wait_component = p_wait * ln_term / excess_capacity
     return mean_service_time + wait_component
