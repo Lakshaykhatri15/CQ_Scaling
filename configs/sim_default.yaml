@@ -1,0 +1,14 @@
+mu: 100.0
+slo_p95: 0.3
+provisioning_delay_s: 60
+detection_window_s: 60
+check_interval_s: 15
+cooldown_scale_up_s: 60
+cooldown_scale_down_s: 300
+billing_granularity: per_second
+min_billing_s: 60
+price_per_server_hour: 0.10
+step_s: 10
+min_instances: 1
+capacity_only: false
+seed: 42
