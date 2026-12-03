@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phase 3: Forecasting and Policies (CQ-Scale SRE)</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.warn { color: var(--warn); }
+ol, ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Phase 3: Forecasting, Calibration and Policies</h1>
+<p class="meta">CQ-Scale · SRE document · Build plan rows 13–15 · Two-person plan Weeks 5–8 (forecasting and policies) and Step 6.5 (tuning) · Single executor · Version 1.0</p>
+
+<h2>1. Purpose and exit criteria</h2>
+<p>Phase 3 builds the decision side of the system. It produces forecasts of demand at the provisioning horizon, applies Adaptive Conformal Inference to keep those ranges calibrated, implements every policy the experiments compare, and tunes each policy on validation data using one shared procedure. After this phase, the experiments in Phase 4 are configuration and execution only, with no further design decisions.</p>
+<div class="box">
+<p><strong>Entry criteria:</strong> Phase 2 test suite passes; the simulator interface <code>decide(state, forecast)</code> is stable; the no-predictor baseline's growth window is decided and recorded in <code>docs/interfaces.md</code> (Phase 0, Section 4.3).</p>
+<p><strong>Exit criteria (all must hold):</strong></p>
+<ol>
+<li>Three forecasters (SeasonalNaive, AutoETS if included, LightGBM quantile regression) produce forecasts in the agreed Parquet format for every selected application and aggregate.</li>
+<li>Forecasts contain no data after their decision time; a test confirms the leakage check.</li>
+<li>ACI is implemented and its realised miss rate on validation is within ±2–3 percentage points of target, or the γ used is changed and reported.</li>
+<li>Every policy in Section 4 is implemented, has unit tests, and conforms to the policy interface.</li>
+<li><code>configs/tuned_policies.yaml</code> records the chosen settings for every policy, produced from the validation split only.</li>
+<li>Every forecast and policy setting was selected with the same grid procedure and the same metric.</li>
+</ol>
+</div>
+
+<h2>2. Architecture</h2>
+<div class="box mono">
+Processed series (Phase 1) → forecaster.fit(train) → forecaster.predict(origin, horizon=D) → q05 … q95 Parquet<br>
+&nbsp;&nbsp;→ ACI correction (per application, online during simulation) → adjusted quantile level<br>
+&nbsp;&nbsp;→ policy.decide(state, forecast) → target_instances → simulator<br>
+Tuning: grid over each policy's settings → validation RunSummary → configs/tuned_policies.yaml
+</div>
+
+<h3>2.1 Components</h3>
+<table>
+<tr><th>Module</th><th>Responsibility</th></tr>
+<tr><td><code>forecasting/base.py</code></td><td>Abstract forecaster with <code>fit(train)</code> and <code>predict(origin, horizon)</code>; enforces output columns and quantile ordering.</td></tr>
+<tr><td><code>forecasting/seasonal_naive.py</code></td><td>Value at t − 1440 as the point forecast; quantiles from empirical residuals over the last 3 days.</td></tr>
+<tr><td><code>forecasting/ets_model.py</code></td><td>statsforecast AutoETS, if included. Otherwise not created.</td></tr>
+<tr><td><code>forecasting/lgbm_model.py</code></td><td>One LightGBM model per quantile with quantile objective; isotonic fix-up for crossing.</td></tr>
+<tr><td><code>forecasting/aci.py</code></td><td>Online update of α; maps the adjusted level to a quantile by interpolating between forecast quantiles.</td></tr>
+<tr><td><code>policies/base.py</code></td><td>Policy interface and shared helpers (ceil-to-servers, bounds on target, cooldown respect).</td></tr>
+<tr><td><code>policies/*.py</code></td><td>One file per policy from Section 4.</td></tr>
+<tr><td><code>scripts/tune_policies.py</code></td><td>Grid search on validation; writes tuned settings.</td></tr>
+</table>
+
+<h3>2.2 Forecast horizon</h3>
+<p>A decision at time t affects the system at t + D. So each forecast is produced at origin t for horizon D (and the horizons 1–10 minutes used by E1). The policy at time t reads the forecast for horizon D, never the actual future demand.</p>
+
+<h2>3. How to build</h2>
+<h3>3.1 Forecasters (rows 13 and 14 of the build plan)</h3>
+<ol>
+<li><strong>Base class.</strong> Write <code>forecasting/base.py</code>. <code>predict</code> returns a DataFrame with <code>timestamp</code>, <code>horizon</code>, <code>q05</code> … <code>q95</code>. The base class checks the column names, that quantiles are non-decreasing, and that no row has a timestamp after its origin plus the horizon.</li>
+<li><strong>SeasonalNaive.</strong> For origin t and horizon h, the point forecast is the value at t + h − 1440. Residuals are the differences between actual values and the same-time-yesterday values over the last three days before the origin. Quantiles are the empirical quantiles of residuals added to the point forecast, clipped at zero. Using only data up to the origin.</li>
+<li><strong>LightGBM quantile regression.</strong> Features: lags t−1 to t−10; rolling mean and standard deviation over 5, 15 and 60 minutes; hour of day; day of week. Train one model per level (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95) using <code>objective="quantile"</code> with the matching <code>alpha</code>. Train only on the training range. Use the validation range for early stopping only if you record it.</li>
+<li><strong>Monotonicity.</strong> After prediction, apply isotonic regression across quantile levels per timestamp so that q05 ≤ … ≤ q95. Record how many rows changed; a large share means the models need attention.</li>
+<li><strong>AutoETS (if included).</strong> Fit on the training range only, produce forecasts for horizons 1 to 10 minutes, and write the same format. If time is short, omit it and record the omission in the paper.</li>
+<li><strong>Save every forecast.</strong> One Parquet file per (application, forecaster, origin schedule). Experiments read these files and never call <code>fit</code>.</li>
+<li><strong>E1 (accuracy).</strong> On validation: MAE and MASE on the median; pinball loss at each quantile level; interval coverage of [q05, q95] against the nominal 90%. Report coverage honestly, even if far from 90%.</li>
+</ol>
+
+<h3>3.2 Adaptive Conformal Inference (row 13)</h3>
+<ol>
+<li><strong>Update rule.</strong> α<sub>t+1</sub> = α<sub>t</sub> + γ · (α − err<sub>t</sub>), where α = 1 − τ* is the target miss rate and err<sub>t</sub> = 1 if the realised demand exceeded the provisioned quantile at step t, else 0. Start with α<sub>0</sub> = α and γ = 0.01.</li>
+<li><strong>Mapping to a quantile.</strong> The adjusted level 1 − α<sub>t</sub> is mapped to a demand value by linear interpolation between the two nearest forecast quantiles. Clamp the level to [0.05, 0.95], the range covered by the forecast.</li>
+<li><strong>State.</strong> ACI state (α<sub>t</sub>, last update step) is stored per application and reset at the start of each run. It is never carried between runs.</li>
+<li><strong>Calibration check.</strong> On validation, the long-run miss rate should be within ±2–3 percentage points of α. If not, adjust γ (try 0.005), re-run the check, and record the γ used.</li>
+</ol>
+
+<h3>3.3 Policies (row 14)</h3>
+<p>Each policy returns a server count for the next decision. All share the same helper for ceiling and bounds, and all respect the cooldown from SimConfig.</p>
+<table>
+<tr><th>Policy</th><th>Target rule</th><th>Inputs used</th></tr>
+<tr><td>Static</td><td>ceil(peak demand of the trace ÷ μ), fixed for the whole run. Reference only; uses the trace peak, so it is labelled as an oracle-knowledge baseline</td><td>Trace peak (documented)</td></tr>
+<tr><td>Tuned Reactive (HPA)</td><td>desired = ceil(current servers × averaged utilisation ÷ target utilisation); averaged over the detection window</td><td>Past utilisation only</td></tr>
+<tr><td>Reactive thresholds (optional)</td><td>Add one server above the upper threshold; remove one below the lower threshold</td><td>Past utilisation only</td></tr>
+<tr><td>Cost-Calibrated Reactive (no-predictor cost rule)</td><td>τ* quantile of demand growth over the last D minutes, computed on the rolling validation history defined in interfaces.md; servers = ceil(current demand × (1 + that growth quantile) ÷ μ)</td><td>Past demand only; validation history for the growth distribution</td></tr>
+<tr><td>Point-Forecast Predictive</td><td>target = ceil(q50 × (1 + buffer) ÷ μ) at horizon D</td><td>Forecast at D</td></tr>
+<tr><td>Predictive fixed quantile</td><td>target = ceil(q_fixed ÷ μ) at horizon D; q_fixed chosen from {q75 … q95}</td><td>Forecast at D</td></tr>
+<tr><td>CQ-Scale</td><td>Quantile level 1 − α<sub>t</sub> from ACI, with the starting level set by τ* = c_u / (c_u + c_o); target = ceil(interpolated quantile ÷ μ); billing-aware scale-in and hysteresis</td><td>Forecast at D, ACI state, billing rule, cost ratio</td></tr>
+<tr><td>Oracle</td><td>Future demand at t + D from the trace, sized for the SLO. Lower reference.</td><td>Full trace (permitted for Oracle only)</td></tr>
+</table>
+
+<h3>3.4 CQ-Scale specifics</h3>
+<ul>
+<li><strong>Cost ratio:</strong> c_u is the cost of one interval of missing capacity; c_o is the cost of one idle server for one interval. Both are configuration values, expressed in the same currency units. Only their ratio matters for τ*.</li>
+<li><strong>Billing-aware scale-in.</strong> Per-hour billing: do not release a server before its paid hour ends. Per-second billing: release only after the configured cooldown. This logic is in <code>decide()</code>, not in the simulator. The simulator applies the same billing rule to all policies.</li>
+<li><strong>Hysteresis.</strong> Scale-up and scale-down use different thresholds on the target, so small fluctuations do not cause repeated actions.</li>
+</ul>
+
+<h3>3.5 Tuning on validation (row 15)</h3>
+<ol>
+<li>Write <code>scripts/tune_policies.py</code>. It takes one policy at a time and a grid from Section 4 of the SRE plan (see the grid list below), and runs each setting on every validation application and aggregate with the same SimConfig.</li>
+<li>Record cost and violation rate for each setting in a table. Select the settings on the Pareto front of validation cost versus validation violation rate.</li>
+<li>From the Pareto settings, pick the setting that meets the violation budget at lowest cost, or, if none meets it, the lowest-violation setting. Record the rule used.</li>
+<li>Write <code>configs/tuned_policies.yaml</code> with the grid, the selected setting, and the rule. Commit it.</li>
+<li>Never re-select after looking at test results. If the tuning rule must change, every policy is re-tuned under the new rule.</li>
+</ol>
+<p><strong>Grid (5 to 10 settings per policy, spanning the cost–violation curve):</strong></p>
+<ul>
+<li>HPA target utilisation: 0.5, 0.6, 0.7, 0.8</li>
+<li>Thresholds: upper 0.7, 0.8, 0.9 × lower 0.2, 0.3, 0.4</li>
+<li>Point-Forecast buffer: 0.1, 0.2, 0.3, 0.5</li>
+<li>Fixed quantile: q75, q80, q85, q90, q95</li>
+<li>CQ-Scale: τ 0.5, 0.7, 0.8, 0.9, 0.95 × γ 0.005, 0.01, 0.02</li>
+<li>Cost-Calibrated Reactive: τ 0.5, 0.7, 0.8, 0.9, 0.95 (growth window fixed by interfaces.md)</li>
+</ul>
+
+<h2>4. Limitations and restrictions</h2>
+<h3>4.1 Limitations</h3>
+<ul>
+<li>Forecasts are trained on up to seven days of data. Weekly structure cannot be learned from that window, so forecasters are evaluated on daily patterns.</li>
+<li>ACI controls the long-run miss rate, not the miss rate on any one day. A calibrated policy can still miss on a specific spike.</li>
+<li>The newsvendor rule is derived for a single decision period. Applying it repeatedly over a sequence of decisions is a heuristic.</li>
+<li>Tuning uses a finite grid; the selected settings are the best of the grid, not the true optimum.</li>
+<li>Static uses the trace peak, which is knowledge a real scaler would not have. It is kept only as an upper reference and labelled that way.</li>
+</ul>
+
+<h3>4.2 Restrictions</h3>
+<ul>
+<li>No policy except Oracle reads demand after its decision time. The forecast interface enforces this with the leakage test in 3.1.</li>
+<li>Forecasters are never fitted on validation or test ranges.</li>
+<li>Every policy is tuned with the same grid procedure, the same metric, and the same validation data.</li>
+<li>No new policy, forecaster or setting is added after results are generated. Changes restart tuning for every policy.</li>
+<li>LSTM and Chronos-Bolt are not in the core study. They may be added only after v0.1-mvp is tagged.</li>
+</ul>
+
+<h2>5. Verification</h2>
+<table>
+<tr><th>Test</th><th>Expected</th></tr>
+<tr><td>Forecast format</td><td>Columns, types and quantile ordering match interfaces.md</td></tr>
+<tr><td>Leakage check</td><td>Any row with a timestamp after origin + horizon fails the test</td></tr>
+<tr><td>Quantile crossing</td><td>Zero crossings after isotonic fix-up; count recorded</td></tr>
+<tr><td>ACI on synthetic stationary traffic</td><td>Long-run miss rate within ±2 points of α</td></tr>
+<tr><td>CQ-Scale with τ = 0.9</td><td>Provisioned quantile near the 90th percentile on average</td></tr>
+<tr><td>Policy interface</td><td>Every policy returns a non-negative integer and respects bounds and cooldown</td></tr>
+<tr><td>Point-Forecast buffer 0.2</td><td>Target equals 1.2 × q50 ÷ μ, rounded up</td></tr>
+<tr><td>Oracle config equality</td><td>Runtime assertion from Phase 2 still holds for all policies</td></tr>
+<tr><td>tuned_policies.yaml</td><td>Contains the grid, the rule, and one selected setting per policy</td></tr>
+</table>
+
+<h2>6. Failure modes and unblocking</h2>
+<table>
+<tr><th>Problem</th><th>Unblock action</th></tr>
+<tr><td>Forecast uses future data</td><td>Find the first row where the timestamp exceeds origin + horizon; trace it to the feature or the window slicing</td></tr>
+<tr><td>LightGBM quantiles cross often</td><td>Check that each model uses its own alpha; check feature scaling; apply isotonic fix and record the rate</td></tr>
+<tr><td>ACI oscillates</td><td>Reduce γ to 0.005; check the clamp; confirm the update uses the realised err, not a predicted one</td></tr>
+<tr><td>ACI miss rate far from target</td><td>Check the direction of the update; check the mapping from level to quantile; recheck on stationary synthetic data first</td></tr>
+<tr><td>A policy wins only with an unusual setting</td><td>Check whether the setting is at the edge of the grid; if so, extend the grid symmetrically, re-tune all policies</td></tr>
+<tr><td>Cost-Calibrated Reactive undefined</td><td>Return to interfaces.md; the growth window must be recorded before coding; do not invent it in code</td></tr>
+<tr><td>Tuning takes too long</td><td>Parallelise with joblib across settings; keep the grid as defined; do not shrink it for one policy only</td></tr>
+</table>
+
+<h2>7. Handoff to Phase 4</h2>
+<div class="box">
+<p>Phase 4 runs the experiments with the frozen settings in <code>configs/tuned_policies.yaml</code>, the forecasts saved in Phase 3, and the splits from Phase 1. Phase 4 must not change any policy, forecaster or setting. Any such change returns to this phase.</p>
+</div>
+
+</main>
+</body>
+</html>

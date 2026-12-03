@@ -1,8 +1,23 @@
-"""Base class for all scaling policies."""
+"""Base class and shared helpers for all scaling policies."""
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
+
+
+def ceil_to_servers(demand: float, mu: float) -> int:
+    """Minimum servers to handle demand (capacity only, ρ < 1)."""
+    if demand <= 0:
+        return 1
+    c = math.ceil(demand / mu)
+    if demand >= c * mu:
+        c += 1
+    return max(1, c)
+
+
+def clamp_target(target: int, min_instances: int = 1, max_instances: int = 500) -> int:
+    return max(min_instances, min(target, max_instances))
 
 
 class BasePolicy(ABC):
@@ -10,9 +25,7 @@ class BasePolicy(ABC):
 
     @abstractmethod
     def decide(self, state: dict, forecast: dict | None) -> int:
-        """
-        Given the current state and an optional forecast,
-        return the target number of server instances.
+        """Return the target number of server instances.
 
         Parameters
         ----------
