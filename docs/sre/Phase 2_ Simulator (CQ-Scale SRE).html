@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phase 2: Simulator (CQ-Scale SRE)</title>
+<style>
+:root { color-scheme: light dark; --fg:#1d2430; --muted:#5b6575; --bg:#ffffff; --surf:#f4f6f9; --line:#d7dde6; --accent:#1f5fa8; --warn:#b26a00; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; } }
+:root[data-theme="dark"] { --fg:#e6eaf0; --muted:#9aa6b6; --bg:#15181e; --surf:#1e232c; --line:#2f3642; --accent:#7fb2ea; --warn:#f0b35a; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 960px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top,0px)) 20px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--accent); }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+p, li { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.box { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 13.5px; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surf); font-weight: 600; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.warn { color: var(--warn); }
+ol, ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Phase 2: Simulator</h1>
+<p class="meta">CQ-Scale · SRE document · Build plan rows 9–12 · Two-person plan Weeks 3–6 (simulator portions) · Single executor · Version 1.0</p>
+
+<h2>1. Purpose and exit criteria</h2>
+<p>The simulator is the "fake cloud" that every policy runs against. It replays a workload step by step, delays new servers by the provisioning delay, decides whether each step violates the latency SLO, and bills servers under a chosen rule. Every result in the paper is a simulator output, so the simulator is the most heavily tested component in the project. The plans call it the critical path: if it slips, all later phases slip.</p>
+<div class="box">
+<p><strong>Entry criteria:</strong> Phase 1 verification checklist passes (processed data and synthetic traces exist in the agreed format).</p>
+<p><strong>Exit criteria (all must hold):</strong></p>
+<ol>
+<li>A capacity-only simulator (no Erlang-C) runs on a toy trace and matches a hand-calculated result exactly.</li>
+<li>Provisioning delay D is configurable: a server requested at time t becomes active at t + D.</li>
+<li>Reactive detection delay (averaging window, check interval) and cooldowns are configurable and tested.</li>
+<li>Billing supports per-second (60 s minimum) and per-hour rules, each with dedicated tests.</li>
+<li>Erlang-C p95 latency is implemented with Erlang-B recursion and matches published reference values for c = 1, 5, 10, 50.</li>
+<li>The Oracle policy runs under the same SimConfig and sizes for the SLO, not only for capacity.</li>
+<li>Invariant tests pass: zero delay with a perfect forecast gives zero violations; cost equals server-time multiplied by price on the toy trace.</li>
+<li>Per-step CSV and per-run summary JSON are written for every run.</li>
+</ol>
+</div>
+
+<h2>2. Architecture</h2>
+<div class="box mono">
+SimConfig (delay, billing, μ, SLO, windows, cooldowns, seed)<br>
+&nbsp;&nbsp;↓<br>
+Simulator.run(trace, policy)<br>
+&nbsp;&nbsp;for each 10 s step:<br>
+&nbsp;&nbsp;&nbsp;&nbsp;1. read λ for this step (from the minute value, or per-second value)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;2. get_state() → past and current information only<br>
+&nbsp;&nbsp;&nbsp;&nbsp;3. policy.decide(state, forecast) → target_instances<br>
+&nbsp;&nbsp;&nbsp;&nbsp;4. apply target: queue new servers to become active at t + D; apply scale-down rules<br>
+&nbsp;&nbsp;&nbsp;&nbsp;5. ρ = λ / (c · μ); if ρ ≥ 1 → violation; else p95 via Erlang-C; violation if p95 &gt; SLO<br>
+&nbsp;&nbsp;&nbsp;&nbsp;6. accrue cost for running and starting servers under billing rule<br>
+&nbsp;&nbsp;&nbsp;&nbsp;7. log step metrics<br>
+&nbsp;&nbsp;↓<br>
+step CSV, RunSummary JSON
+</div>
+
+<h3>2.1 Components</h3>
+<table>
+<tr><th>Module</th><th>Responsibility</th></tr>
+<tr><td><code>simulation/config.py</code></td><td>SimConfig dataclass with validation. All values come from YAML; no hard-coded constants in logic.</td></tr>
+<tr><td><code>simulation/erlang.py</code></td><td>Erlang-B recursion, Erlang-C wait probability, p95 response time. Pure functions with no state.</td></tr>
+<tr><td><code>simulation/billing.py</code></td><td>Cost of a server-interval under per-second and per-hour rules. Pure functions.</td></tr>
+<tr><td><code>simulation/simulator.py</code></td><td>The step loop; server pool with pending and active states; state exposure; logging.</td></tr>
+<tr><td><code>simulation/summary.py</code></td><td>RunSummary: total cost, violation rate, mean utilisation, unserved demand, scaling actions, cost relative to Oracle.</td></tr>
+<tr><td><code>policies/oracle.py</code></td><td>Reads future demand from the trace, offset by D, sized for the SLO. Lower-bound reference.</td></tr>
+</table>
+
+<h3>2.2 Key formulas</h3>
+<ul>
+<li><strong>Utilisation:</strong> ρ = λ / (c · μ), where c is active servers and λ is requests per second.</li>
+<li><strong>Offered load:</strong> A = λ / μ. Erlang-B recursion: B(0) = 1; B(k) = A · B(k−1) / (k + A · B(k−1)).</li>
+<li><strong>Erlang-C (wait probability), for A &lt; c:</strong> C = c · B(c) / (c − A · (1 − B(c))).</li>
+<li><strong>Waiting-time tail:</strong> P(W &gt; t) = C · e^(−(cμ − λ) t).</li>
+<li><strong>p95 waiting time:</strong> t95 = ln(20 · C) / (cμ − λ) when C &gt; 0.05; otherwise zero.</li>
+<li><strong>p95 response time (approximation):</strong> t95 + 1/μ. This adds the mean service time to the waiting tail, so it is an approximation, and must be labelled as one in the paper.</li>
+</ul>
+<p class="warn">Correction carried from the earlier plan: the formula ln(20) alone is correct only when C = 1. Use ln(20 · C).</p>
+
+<h2>3. How to build</h2>
+<ol>
+<li><strong>Capacity-only core first (row 9).</strong> Implement the step loop with ρ ≥ 1 as the only violation rule. No Erlang-C. Servers requested at step k are added to a pending list with activation step k + D/10 (D in seconds, step 10 s). Ensure D is a multiple of the step, or round up and record the rounding.</li>
+<li><strong>Toy trace.</strong> Write a 5-step trace with values chosen so every number can be calculated by hand: for example λ = 10, 10, 30, 30, 10 requests per second with μ = 10 per server. Write the expected per-step server counts, violations, and total server-seconds on paper first, then in a test file.</li>
+<li><strong>Invariant test A.</strong> Zero delay and a perfect forecast (Oracle) produce zero violations on any trace where capacity is achievable.</li>
+<li><strong>Invariant test B.</strong> Cost equals total server-seconds multiplied by price per second, on the toy trace.</li>
+<li><strong>Detection delay and cooldowns (row 10).</strong> Add the reactive detection window (60 s default, averaged utilisation) and check interval (15 s default). A reactive policy's decision uses only metrics whose timestamps precede the decision. Add cooldowns: 60 s after scale-up, 300 s after scale-down. Test that rapid alternating targets are smoothed.</li>
+<li><strong>Billing (row 10).</strong> Per-second billing with a 60 s minimum: a server running 10 s is billed 60 s. Per-hour billing: a server stopped before its hour ends is billed for the full hour. Write one test for each edge case, at least four in total.</li>
+<li><strong>Erlang-B and Erlang-C (row 11).</strong> Implement the recursions in <code>erlang.py</code>. Do not compute factorials directly. Write tests against published Erlang-C values for c = 1, 5, 10, 50 at several loads, and check that ρ ≥ 1 returns an automatic violation before any formula is evaluated.</li>
+<li><strong>Latency integration.</strong> Add p95 response time to the step loop. A step is a violation if ρ ≥ 1, or if the p95 response time exceeds the SLO (300 ms in the default configuration). Keep the capacity-only mode available as a flag, so the toy-trace tests can still run.</li>
+<li><strong>Oracle (row 12).</strong> Read future λ from the trace, offset by D. Size the target so the predicted step satisfies the SLO (use the same Erlang-C check as the simulator). Run it under the same SimConfig object as every other policy. Add a runtime assertion that the Oracle's config hash equals the others.</li>
+<li><strong>Logging and summary.</strong> Write one CSV row per step (time, λ, active, pending, target, ρ, p95, violation flag, cost increment). Write one JSON summary per run from <code>summary.py</code>. Both must be written even when the run is interrupted.</li>
+<li><strong>Full test pass.</strong> Run <code>uv run pytest</code>. Every test from Phase 0 and Phase 1 must still pass.</li>
+</ol>
+
+<h3>2.3 Unit of time and unit conversions</h3>
+<ul>
+<li>The simulator steps every 10 seconds. Minute-level traces hold λ constant within each minute (six steps per minute).</li>
+<li>Per-second synthetic traces are averaged to 10-second steps before use, unless the test specifically exercises sub-10-second behaviour, which is out of scope for the simulator.</li>
+<li>Azure counts are per minute; λ in requests per second is the count divided by 60.</li>
+<li>μ is per server, in requests per second, read from SimConfig.</li>
+</ul>
+
+<h2>4. Limitations and restrictions</h2>
+<h3>4.1 Limitations</h3>
+<ul>
+<li>The M/M/c model assumes Poisson arrivals and exponential service. Real request times are not exponential, so latency is an estimate, not a measurement.</li>
+<li>The p95 response time is an approximation (waiting tail plus mean service time). Relative comparisons between policies are reliable; absolute latency values are not.</li>
+<li>Startup delay is fixed for each run. Real boot times vary.</li>
+<li>Per-server load is memoryless: a server with more requests does not become slower in a different way from one with fewer.</li>
+<li>The 10-second step cannot represent behaviour shorter than 10 seconds. Sub-minute delay experiments use the synthetic per-second traffic aggregated to 10-second steps.</li>
+<li>There is no network, no load balancer, and no cold-start effect beyond the fixed delay.</li>
+</ul>
+
+<h3>4.2 Restrictions</h3>
+<ul>
+<li>A policy must never read data later than the current step. The simulator provides only <code>get_state()</code>, which contains past and current values. The only forward-looking input is the forecast passed explicitly, and the Oracle is the only policy allowed to read the future trace.</li>
+<li>Every policy in one experiment uses the same SimConfig object. The Oracle's config must equal theirs, checked at runtime.</li>
+<li>No constant in the simulation logic is hard-coded. Delay, billing, μ, SLO, windows, cooldowns and seed all come from SimConfig.</li>
+<li>Erlang-C is never evaluated when ρ ≥ 1.</li>
+<li>Tests are not weakened to pass. A failing invariant means the code is wrong, or the invariant is wrong and must be re-derived on paper first.</li>
+</ul>
+
+<h2>5. Verification</h2>
+<table>
+<tr><th>Test</th><th>Expected</th></tr>
+<tr><td>Toy trace per-step servers and violations</td><td>Match the hand-calculated values exactly</td></tr>
+<tr><td>Zero delay + Oracle, any achievable trace</td><td>Zero violations</td></tr>
+<tr><td>Cost = server-seconds × price, toy trace</td><td>Exact match</td></tr>
+<tr><td>Per-second billing, server running 10 s</td><td>Billed 60 s</td></tr>
+<tr><td>Per-hour billing, server stopped at 20 minutes into the hour</td><td>Billed one full hour</td></tr>
+<tr><td>Cooldown smoothing</td><td>Alternating targets do not produce a scale action every step</td></tr>
+<tr><td>Erlang-C reference values</td><td>Within the tolerance stated in the test for c = 1, 5, 10, 50</td></tr>
+<tr><td>ρ ≥ 1 handling</td><td>Violation returned; Erlang-C not called (checked with a mock)</td></tr>
+<tr><td>Oracle config equality</td><td>Runtime assertion raises if configs differ</td></tr>
+<tr><td>Interrupted run</td><td>Partial CSV exists and is readable</td></tr>
+</table>
+
+<h2>6. Failure modes and unblocking</h2>
+<table>
+<tr><th>Problem</th><th>Unblock action</th></tr>
+<tr><td>Erlang-C values disagree with reference tables</td><td>Check the recursion first (B before C); then check A = λ/μ units; then check the reference table's definition of c</td></tr>
+<tr><td>Toy trace does not match by hand</td><td>Re-derive the expected numbers on paper; if the code is right and the paper is wrong, fix the paper and record why</td></tr>
+<tr><td>Oracle has violations under zero delay</td><td>Check whether it sizes for SLO as well as capacity; check the activation step offset</td></tr>
+<tr><td>Detection window causes a reactive policy to see future data</td><td>Confirm the window is trailing, not centred; add a test with a spike at the window edge</td></tr>
+<tr><td>Simulation is too slow for the full grid</td><td>Time one representative run. Use 1-minute steps for large delays only, as the plan allows; keep 10-second steps for sub-minute delays</td></tr>
+<tr><td>Summary and step CSV disagree</td><td>Compute the summary from the step CSV, not from a separate running total</td></tr>
+</table>
+
+<h2>7. Handoff to Phase 3</h2>
+<div class="box">
+<p>Phase 3 requires a stable <code>decide(state, forecast)</code> interface and a simulator that passes every test in Section 5. The simulator's interface must not change in Phase 3 without updating <code>docs/interfaces.md</code> and re-running the Phase 2 tests.</p>
+</div>
+
+</main>
+</body>
+</html>

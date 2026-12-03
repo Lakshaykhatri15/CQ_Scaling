@@ -6,13 +6,27 @@ import math
 
 import numpy as np
 
+from cqscale.simulation.config import SimConfig
+from cqscale.simulation.erlang import p95_response_time
+
 from .base import BasePolicy
 
 
+def _servers_for_slo(demand: float, mu: float, slo_p95: float) -> int:
+    """Find the minimum number of servers to meet the SLO for a given demand."""
+    if demand <= 0:
+        return 1
+    c_min = max(1, math.ceil(demand / mu))
+    for c in range(c_min, c_min + 50):
+        p95 = p95_response_time(demand, mu, c)
+        if p95 <= slo_p95:
+            return c
+    return c_min + 50
+
+
 class OraclePolicy(BasePolicy):
-    """
-    Knows the entire future trace. Provisions exactly enough servers
-    for the demand D steps ahead, accounting for provisioning delay.
+    """Knows the entire future trace. Provisions exactly enough servers
+    for the demand D steps ahead, sized to meet the SLO via Erlang-C.
 
     This is the theoretical best-case. No real policy can beat it.
     """
@@ -20,47 +34,44 @@ class OraclePolicy(BasePolicy):
     def __init__(
         self,
         future_demand: np.ndarray,
-        mu: float,
-        delay_steps: int = 6,
-        buffer: float = 0.0,
+        config: SimConfig,
+        config_hash: str | None = None,
     ):
-        """
-        Parameters
-        ----------
-        future_demand : np.ndarray
-            The full demand trace (requests/sec per step).
-        mu : float
-            Service rate per server.
-        delay_steps : int
-            Provisioning delay in steps. The oracle looks this far ahead.
-        buffer : float
-            Fractional buffer above exact need (0.0 = exact).
-        """
         self._demand = future_demand
-        self._mu = mu
-        self._delay = delay_steps
-        self._buffer = buffer
+        self._config = config
+        self._mu = config.mu
+        self._delay = config.delay_steps
+        self._slo = config.slo_p95
+        self._capacity_only = config.capacity_only
         self._step = 0
+        if config_hash is not None:
+            assert config.config_hash() == config_hash, (
+                f"Oracle config hash mismatch: {config.config_hash()} != {config_hash}"
+            )
 
     def decide(self, state: dict, forecast: dict | None) -> int:
-        # Look ahead by delay_steps. With delay=0, provision for current demand.
-        idx = self._step + self._delay
-        # Also consider demand at all steps from now to idx (cover the ramp)
         start = self._step
+        idx = self._step + self._delay
         end = min(idx + 1, len(self._demand))
         start = min(start, len(self._demand))
 
         if start < end:
-            # Provision for the max demand across the lookahead window
             future_d = float(np.max(self._demand[start:end]))
         elif self._step < len(self._demand):
             future_d = float(self._demand[self._step])
         else:
             future_d = 0.0
 
-        target = math.ceil(future_d * (1.0 + self._buffer) / self._mu)
+        if self._capacity_only:
+            c = math.ceil(future_d / self._mu)
+            if future_d >= c * self._mu:
+                c += 1
+            target = max(1, c)
+        else:
+            target = _servers_for_slo(future_d, self._mu, self._slo)
+
         self._step += 1
-        return max(1, target)
+        return target
 
     def reset(self) -> None:
         self._step = 0
