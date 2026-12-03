@@ -1,0 +1,46 @@
+# E6: Ablation — which CQ-Scale components matter?
+# Three variants, one component removed at a time.
+
+experiment: e6_ablation
+
+sim_config:
+  provisioning_delay_s: 180
+  billing_granularity: per_second
+  min_billing_s: 60
+  step_s: 10
+  mu: 100.0
+  slo_p95: 0.3
+  min_instances: 1
+  seed: 42
+
+variants:
+  cq_scale_full:
+    description: "Full CQ-Scale (reference)"
+    type: cq_scale
+
+  no_cost_rule:
+    description: "Fixed q90 instead of tau*"
+    type: fixed_quantile
+    params:
+      quantile_key: q90
+
+  no_aci:
+    description: "CQ-Scale without ACI (fixed quantile from tau*)"
+    type: cq_scale
+    params:
+      gamma: 0.0
+
+  no_billing_aware:
+    description: "CQ-Scale without billing-aware scale-in"
+    type: cq_scale
+    params:
+      billing_granularity: per_second
+
+split: test
+forecaster: lightgbm
+
+traffic:
+  real_aggregates: [agg_5, agg_20]
+  synthetic: [synth_periodic, synth_bursty]
+
+seed: 42

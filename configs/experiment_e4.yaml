@@ -1,0 +1,32 @@
+# E4: Cost ratio and billing (short form)
+# Does the cost rule adapt to cost structure?
+
+experiment: e4_cost_billing
+
+cost_ratios: [1, 5, 20, 100]
+
+billing_modes:
+  - per_second
+  - per_hour
+
+sim_config_base:
+  provisioning_delay_s: 180
+  step_s: 10
+  mu: 100.0
+  slo_p95: 0.3
+  min_instances: 1
+  min_billing_s: 60
+  seed: 42
+
+policies:
+  - cq_scale
+  - cost_calibrated_reactive
+
+split: test
+forecaster: lightgbm
+
+traffic:
+  real_aggregates: [agg_5, agg_20]
+  synthetic: [synth_periodic]
+
+seed: 42
