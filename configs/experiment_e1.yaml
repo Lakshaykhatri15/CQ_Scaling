@@ -1,0 +1,23 @@
+# E1: Forecast benchmark
+# Are forecasts good enough to help?
+# Three forecasters, horizons 1-10, validation range for model comparison,
+# test range reported.
+
+experiment: e1_forecast_benchmark
+
+forecasters:
+  - seasonal_naive
+  - lightgbm
+
+horizons: [1, 2, 3, 5, 10]
+
+split: validation
+report_test: true
+
+metrics:
+  - mae
+  - mase
+  - pinball_loss
+  - coverage
+
+seed: 42

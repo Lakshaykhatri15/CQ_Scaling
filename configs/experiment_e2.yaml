@@ -1,0 +1,34 @@
+# E2: Main comparison — all tuned policies
+# Which policy gives the best cost-violation trade-off?
+# All tuned policies; delay 3 min; per-second billing; test range.
+
+experiment: e2_main_comparison
+
+sim_config:
+  provisioning_delay_s: 180
+  billing_granularity: per_second
+  min_billing_s: 60
+  step_s: 10
+  mu: 100.0
+  slo_p95: 0.3
+  min_instances: 1
+  seed: 42
+
+policies:
+  - static
+  - oracle
+  - reactive_hpa
+  - reactive_thresholds
+  - cost_calibrated_reactive
+  - point_forecast
+  - fixed_quantile
+  - cq_scale
+
+split: test
+forecaster: lightgbm
+
+traffic:
+  real_aggregates: [agg_1, agg_5, agg_20, agg_25]
+  synthetic: [synth_periodic, synth_bursty, synth_trending, synth_noisy]
+
+seed: 42
