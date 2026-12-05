@@ -101,7 +101,7 @@ def fig_e2_pareto() -> bool:
 
     ax.set_xlabel("Violation Rate (%)")
     ax.set_ylabel("Total Cost ($)")
-    ax.set_title("E2: Cost vs Violation Rate (Pareto Front)")
+    ax.set_title("E2: Cost vs Violation Rate")
     ax.legend(bbox_to_anchor=(1.05, 1), loc="upper left", frameon=True)
 
     fig.savefig(FIGURES_DIR / "e2_pareto.pdf")
@@ -121,14 +121,14 @@ def fig_e3_advantage() -> bool:
 
     fig, ax = plt.subplots(figsize=(8, 5))
 
-    for policy in df["policy"].unique():
-        pdf = df[df["policy"] == policy].sort_values("delay_s")
+    for (resolution, policy), pdf in df.groupby(["resolution", "policy"]):
+        pdf = pdf.sort_values("delay_s")
         ax.plot(
             pdf["delay_s"] / 60,
             pdf["cost_advantage_pct"],
             color=PALETTE.get(policy, "#333333"),
             marker=MARKERS.get(policy, "o"),
-            label=policy.replace("_", " ").title(),
+            label=f"{policy} ({resolution})",
             linewidth=2,
             markersize=8,
         )
@@ -201,7 +201,7 @@ def fig_e6_ablation() -> bool:
         logger.warning("E6 missing 'variant' column.")
         return False
 
-    agg = df.groupby("variant").agg({
+    agg = df[df["policy"] != "oracle"].groupby("variant").agg({
         "total_cost": "mean",
         "violation_rate": "mean",
     }).reset_index()
@@ -241,7 +241,7 @@ def fig_example_timeseries() -> bool:
         logger.warning("E2 step data not found, skipping time series figure.")
         return False
 
-    step_files = list(steps_dir.glob("*.parquet"))
+    step_files = sorted(steps_dir.glob("*.parquet"))
     if not step_files:
         return False
 

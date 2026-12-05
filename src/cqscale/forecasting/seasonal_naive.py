@@ -44,16 +44,12 @@ class SeasonalNaive(BaseForecaster):
         values = available["requests"].values.astype(np.float64)
 
         residual_start = max(self.SEASON, len(values) - self.RESIDUAL_WINDOW)
-        residuals = []
-        for i in range(residual_start, len(values)):
-            actual = values[i]
-            naive_pred = values[i - self.SEASON]
-            residuals.append(actual - naive_pred)
-        residuals = np.array(residuals, dtype=np.float64)
+        residuals = values[residual_start:] - values[residual_start-self.SEASON:len(values)-self.SEASON]
+        residual_quantiles = np.quantile(residuals, QUANTILE_LEVELS)
 
         rows = []
         for h in range(1, horizon + 1):
-            target_idx = len(values) - self.SEASON + h
+            target_idx = len(values) - 1 - self.SEASON + h
             if 0 <= target_idx < len(values):
                 point = values[target_idx]
             else:
@@ -62,8 +58,7 @@ class SeasonalNaive(BaseForecaster):
             target_ts = origin + timedelta(minutes=h)
 
             quantile_values = {}
-            for col, level in zip(QUANTILE_COLS, QUANTILE_LEVELS):
-                q_residual = float(np.quantile(residuals, level))
+            for col, q_residual in zip(QUANTILE_COLS, residual_quantiles):
                 quantile_values[col] = max(0.0, point + q_residual)
 
             rows.append({

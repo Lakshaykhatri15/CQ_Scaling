@@ -1,0 +1,3 @@
+policy,baseline,metric,n_series,baseline_mean,policy_mean,wilcoxon_stat,p_value_raw,cliffs_delta,effect_magnitude,mean_diff,ci_lower,ci_upper,p_value_holm,significant
+cq_scale,cost_calibrated_reactive,total_cost,3,29.90722222222219,28.322222222222234,0.0,1.0,0.1111111111111111,negligible,1.58499999999996,-6.695000000000007,7.694999999999799,1.0,False
+oracle,cost_calibrated_reactive,total_cost,3,29.90722222222219,25.840000000000003,0.0,1.0,0.3333333333333333,medium,4.067222222222187,0.07499999999998153,8.423333333333158,1.0,False

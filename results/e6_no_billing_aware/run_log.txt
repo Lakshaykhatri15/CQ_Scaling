@@ -1,0 +1,17 @@
+Experiment: e6_no_billing_aware
+Started: 2026-12-05T21:33:43.683519
+Config hash: 7bca4f6726a15587
+Policies: ['cq_scale']
+Series: ['agg_5', 'agg_20', 'synth_periodic', 'synth_bursty']
+SimConfig: {'mu': 100.0, 'slo_p95': 0.3, 'provisioning_delay_s': 180, 'detection_window_s': 60, 'check_interval_s': 15, 'cooldown_scale_up_s': 60, 'cooldown_scale_down_s': 300, 'billing_granularity': 'per_second', 'min_billing_s': 60, 'price_per_server_hour': 0.1, 'step_s': 10, 'min_instances': 1, 'capacity_only': False, 'seed': 42}
+
+cq_scale/agg_5: cost=9.6000 viol=0.0095 elapsed=49.1s
+oracle/agg_5: cost=9.7283 viol=0.0000 elapsed=0.3s
+cq_scale/agg_20: cost=10.8650 viol=0.2625 elapsed=49.2s
+oracle/agg_20: cost=14.0950 viol=0.0003 elapsed=0.7s
+cq_scale/synth_periodic: cost=52.6333 viol=0.0953 elapsed=49.0s
+oracle/synth_periodic: cost=53.6967 viol=0.0005 elapsed=0.4s
+cq_scale/synth_bursty: cost=52.4900 viol=0.2198 elapsed=49.3s
+oracle/synth_bursty: cost=72.8617 viol=0.0005 elapsed=9.6s
+
+Finished: 2026-12-05T21:37:11.960675

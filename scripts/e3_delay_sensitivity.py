@@ -18,6 +18,7 @@ import yaml
 
 from cqscale.data.splits import SplitConfig
 from cqscale.forecasting.lgbm_model import LightGBMQuantile
+from cqscale.experiment_inputs import prepare_minute_workloads
 from cqscale.runner import load_tuned_policies, run_experiment
 from cqscale.simulation.config import SimConfig
 
@@ -104,18 +105,13 @@ def main() -> None:
         policies[name] = tuned.get(name, {})
 
     series_dict = _load_series(split_cfg, split, cfg)
-    forecaster = _fit_forecaster(split_cfg)
-
-    all_delays = set()
-    for d in cfg.get("delays_s", {}).get("synthetic_per_second", []):
-        all_delays.add(d)
-    for d in cfg.get("delays_s", {}).get("real_per_minute", []):
-        all_delays.add(d)
-    all_delays = sorted(all_delays)
-
+    groups = []
+    for resolution, interval, names in [("short", 10, [n for n in series_dict if n.startswith("synth_")]), ("minute", 60, list(series_dict))]:
+        traces, models = prepare_minute_workloads({n: series_dict[n] for n in names}, split_cfg, split, cfg.get("forecaster", "lightgbm"), interval_s=interval)
+        delays = cfg["delays_s"]["synthetic_per_second" if interval == 10 else "real_per_minute"]
+        groups.extend((resolution, d, traces, models) for d in delays)
     all_summaries = []
-
-    for delay_s in all_delays:
+    for resolution, delay_s, traces, forecaster in groups:
         logger.info(f"\n--- Delay = {delay_s}s ---")
 
         sim_cfg = SimConfig(**{
@@ -123,17 +119,18 @@ def main() -> None:
             "provisioning_delay_s": delay_s,
         })
 
-        exp_name = f"e3_delay_{delay_s}s"
+        exp_name = f"e3_{resolution}_{delay_s}s"
         summary_df = run_experiment(
             experiment_name=exp_name,
             policies=policies,
-            series_dict=series_dict,
+            series_dict=traces,
             config=sim_cfg,
             forecaster=forecaster,
             include_oracle=True,
             include_static=False,
         )
         summary_df["delay_s"] = delay_s
+        summary_df["resolution"] = resolution
         all_summaries.append(summary_df)
 
     if not all_summaries:
@@ -145,8 +142,7 @@ def main() -> None:
     combined.to_csv(RESULTS_DIR / "summaries.csv", index=False)
 
     advantage = []
-    for delay_s in all_delays:
-        delay_df = combined[combined["delay_s"] == delay_s]
+    for (resolution, delay_s), delay_df in combined.groupby(["resolution", "delay_s"]):
         hpa_rows = delay_df[delay_df["policy"] == "reactive_hpa"]
         if len(hpa_rows) == 0:
             continue
@@ -165,6 +161,7 @@ def main() -> None:
             adv = (hpa_cost - pol_cost) / hpa_cost * 100 if hpa_cost > 0 else 0
             advantage.append({
                 "delay_s": delay_s,
+                "resolution": resolution,
                 "policy": policy,
                 "avg_cost": pol_cost,
                 "avg_violation_rate": pol_viol,
@@ -178,7 +175,7 @@ def main() -> None:
     logger.info(f"\nAdvantage over HPA:\n{adv_df.to_string()}")
 
     (RESULTS_DIR / "run_log.txt").write_text(
-        f"E3 delay sensitivity\nDelays: {all_delays}\n"
+        f"E3 delay sensitivity\nDelays: {[(r,d) for r,d,_,_ in groups]}\n"
         f"Policies: {list(policies.keys())}\n"
         f"Series: {list(series_dict.keys())}\n"
     )

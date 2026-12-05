@@ -226,27 +226,24 @@ def analyze_experiment(experiment_dir: str | Path, baseline: str = "reactive_hpa
 
     STATS_DIR.mkdir(parents=True, exist_ok=True)
 
-    for metric in ["total_cost", "violation_rate"]:
-        if metric not in df.columns:
-            continue
-
-        result = compare_policies(df, metric=metric, baseline=baseline)
-        if len(result) > 0:
-            out_path = STATS_DIR / f"{experiment_name}_{metric}.csv"
-            result.to_csv(out_path, index=False)
-            logger.info(f"Wrote {out_path}")
-
-            sig = result[result["significant"]]
-            if len(sig) > 0:
-                logger.info(f"  Significant ({metric}):")
-                for _, r in sig.iterrows():
-                    logger.info(
-                        f"    {r['policy']}: Cliff's d={r['cliffs_delta']:.3f} "
-                        f"({r['effect_magnitude']}), "
-                        f"p_holm={r['p_value_holm']:.4f}"
-                    )
-            else:
-                logger.info(f"  No significant differences for {metric}")
+    if not {"policy", "series", "total_cost", "violation_rate"}.issubset(df.columns):
+        return
+    keys = [k for k in ("resolution", "delay_s", "cost_ratio", "billing") if k in df.columns]
+    if "variant" in df.columns:
+        df = df[df.policy != "oracle"].copy()
+        df["policy"] = df["variant"]
+        baseline = "cq_scale_full"
+    elif "cost_ratio" in df.columns:
+        baseline = "cost_calibrated_reactive"
+    groups = df.groupby(keys) if keys else [((), df)]
+    for condition, group in groups:
+        if group.duplicated(["policy", "series"]).any():
+            raise ValueError("Duplicate policy/workload pairing")
+        suffix = "_" + str(condition).replace(" ", "").replace("'", "") if keys else ""
+        for metric in ("total_cost", "violation_rate"):
+            result = compare_policies(group, metric=metric, baseline=baseline)
+            if not result.empty:
+                result.to_csv(STATS_DIR / f"{experiment_name}{suffix}_{metric}.csv", index=False)
 
 
 def main() -> None:

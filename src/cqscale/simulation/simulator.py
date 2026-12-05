@@ -292,21 +292,24 @@ class Simulator:
         else:
             dt = 60.0
 
-        demands = []
-        timestamps = []
-
-        for _, row in trace.iterrows():
-            ts = row["timestamp"]
-            total_requests = row["requests"]
-            rps = total_requests / dt if dt > 0 else 0.0
-
-            n_steps = max(1, int(dt / cfg.step_s))
-            for s in range(n_steps):
-                sub_ts = ts + timedelta(seconds=s * cfg.step_s)
-                demands.append(rps)
-                timestamps.append(sub_ts)
-
-        return np.array(demands, dtype=np.float64), timestamps
+        if trace.empty:
+            return np.array([], dtype=np.float64), []
+        if dt <= 0 or cfg.step_s <= 0:
+            raise ValueError("Invalid traffic interval")
+        if len(trace) > 1 and not (trace["timestamp"].diff().iloc[1:].dt.total_seconds() == dt).all():
+            raise ValueError("Traffic timestamps must be regularly spaced")
+        counts = trace["requests"].to_numpy(dtype=np.float64)
+        if dt >= cfg.step_s and dt % cfg.step_s == 0:
+            demands = np.repeat(counts / dt, int(dt / cfg.step_s))
+        elif dt < cfg.step_s and cfg.step_s % dt == 0:
+            group = int(cfg.step_s / dt)
+            if len(counts) % group:
+                raise ValueError("Partial simulation step at trace end")
+            demands = counts.reshape(-1, group).sum(axis=1) / cfg.step_s
+        else:
+            raise ValueError("Traffic and simulation intervals must divide evenly")
+        timestamps = list(pd.date_range(trace["timestamp"].iloc[0], periods=len(demands), freq=pd.Timedelta(seconds=cfg.step_s)))
+        return demands, timestamps
 
     def _apply_scaling(self, target: int) -> None:
         """Add or remove servers based on the target, respecting cooldowns."""
@@ -399,6 +402,7 @@ class Simulator:
 
         return {
             "current_instances": active,
+            "delay_steps": self.config.delay_steps,
             "current_demand": demand,
             "mu": self.config.mu,
             "timestamp": ts,

@@ -1,0 +1,17 @@
+Experiment: e6_no_cost_rule
+Started: 2026-12-05T21:26:42.984435
+Config hash: 7bca4f6726a15587
+Policies: ['fixed_quantile']
+Series: ['agg_5', 'agg_20', 'synth_periodic', 'synth_bursty']
+SimConfig: {'mu': 100.0, 'slo_p95': 0.3, 'provisioning_delay_s': 180, 'detection_window_s': 60, 'check_interval_s': 15, 'cooldown_scale_up_s': 60, 'cooldown_scale_down_s': 300, 'billing_granularity': 'per_second', 'min_billing_s': 60, 'price_per_server_hour': 0.1, 'step_s': 10, 'min_instances': 1, 'capacity_only': False, 'seed': 42}
+
+fixed_quantile/agg_5: cost=9.6100 viol=0.0092 elapsed=48.5s
+oracle/agg_5: cost=9.7283 viol=0.0000 elapsed=0.3s
+fixed_quantile/agg_20: cost=13.2533 viol=0.1274 elapsed=49.1s
+oracle/agg_20: cost=14.0950 viol=0.0003 elapsed=0.7s
+fixed_quantile/synth_periodic: cost=57.0483 viol=0.0189 elapsed=48.8s
+oracle/synth_periodic: cost=53.6967 viol=0.0005 elapsed=0.3s
+fixed_quantile/synth_bursty: cost=62.4250 viol=0.1825 elapsed=54.0s
+oracle/synth_bursty: cost=72.8617 viol=0.0005 elapsed=9.6s
+
+Finished: 2026-12-05T21:30:15.023810

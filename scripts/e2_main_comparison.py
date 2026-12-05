@@ -18,6 +18,7 @@ import yaml
 from cqscale.data.splits import SplitConfig
 from cqscale.forecasting.lgbm_model import LightGBMQuantile
 from cqscale.forecasting.seasonal_naive import SeasonalNaive
+from cqscale.experiment_inputs import prepare_minute_workloads
 from cqscale.runner import load_tuned_policies, run_experiment
 from cqscale.simulation.config import SimConfig
 
@@ -123,7 +124,7 @@ def main() -> None:
             series_dict[name] = split_cfg.slice(df, "test")
 
     forecaster_name = cfg.get("forecaster", "lightgbm")
-    forecaster = _fit_forecaster(forecaster_name, split_cfg)
+    series_dict, forecaster = prepare_minute_workloads(series_dict, split_cfg, cfg.get("split", "test"), cfg.get("forecaster", "lightgbm"))
 
     logger.info(
         f"Running E2: {len(policies)} policies × {len(series_dict)} series "

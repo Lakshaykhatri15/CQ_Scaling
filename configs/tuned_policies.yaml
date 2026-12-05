@@ -1,0 +1,276 @@
+cost_calibrated_reactive:
+  grid:
+  - &id001
+    tau_star: 0.5
+  - &id002
+    tau_star: 0.7
+  - &id003
+    tau_star: 0.8
+  - &id004
+    tau_star: 0.9
+  - &id005
+    tau_star: 0.95
+  results:
+  - avg_cost: 7.331321839080463
+    avg_violation_rate: 0.018821839080459767
+    params: *id001
+  - avg_cost: 7.370344827586211
+    avg_violation_rate: 0.014591315453384419
+    params: *id002
+  - avg_cost: 7.444367816091957
+    avg_violation_rate: 0.009794061302681994
+    params: *id003
+  - avg_cost: 7.64517241379311
+    avg_violation_rate: 0.004581736909323116
+    params: *id004
+  - avg_cost: 7.757988505747136
+    avg_violation_rate: 0.003895274584929757
+    params: *id005
+  selected_cost: 7.331321839080463
+  selected_params: *id001
+  selected_violation_rate: 0.018821839080459767
+  selection_rule: lowest cost with violation_rate <= 0.05
+cq_scale:
+  grid:
+  - &id006
+    gamma: 0.005
+    tau: 0.5
+  - &id007
+    gamma: 0.01
+    tau: 0.5
+  - &id008
+    gamma: 0.02
+    tau: 0.5
+  - &id009
+    gamma: 0.005
+    tau: 0.7
+  - &id010
+    gamma: 0.01
+    tau: 0.7
+  - &id011
+    gamma: 0.02
+    tau: 0.7
+  - &id012
+    gamma: 0.005
+    tau: 0.8
+  - &id013
+    gamma: 0.01
+    tau: 0.8
+  - &id014
+    gamma: 0.02
+    tau: 0.8
+  - &id015
+    gamma: 0.005
+    tau: 0.9
+  - &id016
+    gamma: 0.01
+    tau: 0.9
+  - &id017
+    gamma: 0.02
+    tau: 0.9
+  - &id018
+    gamma: 0.005
+    tau: 0.95
+  - &id019
+    gamma: 0.01
+    tau: 0.95
+  - &id020
+    gamma: 0.02
+    tau: 0.95
+  results:
+  - avg_cost: 7.314770114942529
+    avg_violation_rate: 0.019460408684546616
+    params: *id006
+  - avg_cost: 7.320574712643679
+    avg_violation_rate: 0.018941570881226055
+    params: *id007
+  - avg_cost: 7.330229885057471
+    avg_violation_rate: 0.018087484035759896
+    params: *id008
+  - avg_cost: 7.375114942528737
+    avg_violation_rate: 0.01431992337164751
+    params: *id009
+  - avg_cost: 7.380517241379312
+    avg_violation_rate: 0.014000638569604085
+    params: *id010
+  - avg_cost: 7.388563218390806
+    avg_violation_rate: 0.013569604086845467
+    params: *id011
+  - avg_cost: 7.425574712643679
+    avg_violation_rate: 0.011127075351213283
+    params: *id012
+  - avg_cost: 7.436379310344828
+    avg_violation_rate: 0.010743933588761174
+    params: *id013
+  - avg_cost: 7.439137931034483
+    avg_violation_rate: 0.010783844189016602
+    params: *id014
+  - avg_cost: 7.520632183908048
+    avg_violation_rate: 0.006728927203065134
+    params: *id015
+  - avg_cost: 7.518448275862071
+    avg_violation_rate: 0.00682471264367816
+    params: *id016
+  - avg_cost: 7.5069540229885074
+    avg_violation_rate: 0.007351532567049809
+    params: *id017
+  - avg_cost: 7.526379310344829
+    avg_violation_rate: 0.006649106002554278
+    params: *id018
+  - avg_cost: 7.5260344827586225
+    avg_violation_rate: 0.006649106002554278
+    params: *id019
+  - avg_cost: 7.524482758620691
+    avg_violation_rate: 0.0067369093231162205
+    params: *id020
+  selected_cost: 7.314770114942529
+  selected_params: *id006
+  selected_violation_rate: 0.019460408684546616
+  selection_rule: lowest cost with violation_rate <= 0.05
+fixed_quantile:
+  grid:
+  - &id021
+    quantile_key: q75
+  - &id022
+    quantile_key: q80
+  - &id023
+    quantile_key: q85
+  - &id024
+    quantile_key: q90
+  - &id025
+    quantile_key: q95
+  results:
+  - avg_cost: 7.370977011494253
+    avg_violation_rate: 0.0147110472541507
+    params: *id021
+  - avg_cost: 7.390689655172415
+    avg_violation_rate: 0.013322158365261813
+    params: *id022
+  - avg_cost: 7.412183908045978
+    avg_violation_rate: 0.01186941251596424
+    params: *id023
+  - avg_cost: 7.431379310344829
+    avg_violation_rate: 0.010688058748403576
+    params: *id024
+  - avg_cost: 7.526609195402301
+    avg_violation_rate: 0.006649106002554278
+    params: *id025
+  selected_cost: 7.370977011494253
+  selected_params: *id021
+  selected_violation_rate: 0.0147110472541507
+  selection_rule: lowest cost with violation_rate <= 0.05
+point_forecast:
+  grid:
+  - &id026
+    buffer: 0.1
+  - &id027
+    buffer: 0.2
+  - &id028
+    buffer: 0.3
+  - &id029
+    buffer: 0.5
+  results:
+  - avg_cost: 7.3868390804597714
+    avg_violation_rate: 0.013082694763729245
+    params: *id026
+  - avg_cost: 7.50212643678161
+    avg_violation_rate: 0.006473499361430396
+    params: *id027
+  - avg_cost: 7.572471264367815
+    avg_violation_rate: 0.00399904214559387
+    params: *id028
+  - avg_cost: 7.630977011494252
+    avg_violation_rate: 0.0033604725415070243
+    params: *id029
+  selected_cost: 7.3868390804597714
+  selected_params: *id026
+  selected_violation_rate: 0.013082694763729245
+  selection_rule: lowest cost with violation_rate <= 0.05
+reactive_hpa:
+  grid:
+  - &id030
+    target_utilisation: 0.5
+  - &id031
+    target_utilisation: 0.6
+  - &id032
+    target_utilisation: 0.7
+  - &id033
+    target_utilisation: 0.8
+  results:
+  - avg_cost: 7.957777777777779
+    avg_violation_rate: 0.002143199233716475
+    params: *id030
+  - avg_cost: 7.831120689655173
+    avg_violation_rate: 0.002521019582801192
+    params: *id031
+  - avg_cost: 7.624913793103447
+    avg_violation_rate: 0.003118348233290762
+    params: *id032
+  - avg_cost: 7.5425766283524895
+    avg_violation_rate: 0.00478395061728395
+    params: *id033
+  selected_cost: 7.5425766283524895
+  selected_params: *id033
+  selected_violation_rate: 0.00478395061728395
+  selection_rule: lowest cost with violation_rate <= 0.05
+reactive_thresholds:
+  grid:
+  - &id034
+    lower_threshold: 0.2
+    upper_threshold: 0.7
+  - &id035
+    lower_threshold: 0.3
+    upper_threshold: 0.7
+  - &id036
+    lower_threshold: 0.4
+    upper_threshold: 0.7
+  - &id037
+    lower_threshold: 0.2
+    upper_threshold: 0.8
+  - &id038
+    lower_threshold: 0.3
+    upper_threshold: 0.8
+  - &id039
+    lower_threshold: 0.4
+    upper_threshold: 0.8
+  - &id040
+    lower_threshold: 0.2
+    upper_threshold: 0.9
+  - &id041
+    lower_threshold: 0.3
+    upper_threshold: 0.9
+  - &id042
+    lower_threshold: 0.4
+    upper_threshold: 0.9
+  results:
+  - avg_cost: 8.13096743295019
+    avg_violation_rate: 0.0016336739037888463
+    params: *id034
+  - avg_cost: 7.749760536398466
+    avg_violation_rate: 0.0025130374627501065
+    params: *id035
+  - avg_cost: 7.615124521072795
+    avg_violation_rate: 0.0037795338441890163
+    params: *id036
+  - avg_cost: 7.8617337164750944
+    avg_violation_rate: 0.0021525117071094085
+    params: *id037
+  - avg_cost: 7.657576628352489
+    avg_violation_rate: 0.002869572158365262
+    params: *id038
+  - avg_cost: 7.553477011494253
+    avg_violation_rate: 0.004581736909323116
+    params: *id039
+  - avg_cost: 7.7829310344827585
+    avg_violation_rate: 0.002439868028948489
+    params: *id040
+  - avg_cost: 7.612327586206895
+    avg_violation_rate: 0.0034043742017879947
+    params: *id041
+  - avg_cost: 7.5295306513409965
+    avg_violation_rate: 0.005507662835249042
+    params: *id042
+  selected_cost: 7.5295306513409965
+  selected_params: *id042
+  selected_violation_rate: 0.005507662835249042
+  selection_rule: lowest cost with violation_rate <= 0.05

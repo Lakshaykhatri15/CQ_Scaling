@@ -81,6 +81,11 @@ def evaluate_forecaster(
 
     forecaster = _make_forecaster(forecaster_name)
     forecaster.fit(train_df)
+    # Model parameters remain frozen; only observed history advances.
+    history = series_df[series_df["timestamp"] < eval_df["timestamp"].iloc[-1] + pd.Timedelta(minutes=1)]
+    forecaster._data = history[["timestamp", "requests"]].sort_values("timestamp").reset_index(drop=True)
+    train_values = train_df["requests"].to_numpy(dtype=np.float64)
+    scale = np.mean(np.abs(train_values[1440:] - train_values[:-1440]))
 
     results = []
     eval_values = eval_df["requests"].values.astype(np.float64)
@@ -117,7 +122,7 @@ def evaluate_forecaster(
         point_arr = np.array(point_preds)
 
         mae = _mae(actuals_arr, point_arr)
-        mase = _mase(actuals_arr, point_arr)
+        mase = mae / scale if scale > 1e-10 else float("nan")
 
         pinball_scores = {}
         for col, tau in zip(QUANTILE_COLS, QUANTILE_LEVELS):
@@ -167,7 +172,13 @@ def main() -> None:
     for path in app_files:
         series_id = path.stem
         logger.info(f"Loading {series_id}...")
-        series_df = pd.read_parquet(path)
+        series_df = pd.read_parquet(path).sort_values("timestamp").reset_index(drop=True)
+        if series_id.startswith("synth_"):
+            total = series_df["requests"].sum()
+            series_df = series_df.set_index("timestamp").resample("1min")["requests"].sum().reset_index()
+            assert series_df["requests"].sum() == total
+        if not series_df["timestamp"].diff().iloc[1:].eq(pd.Timedelta(minutes=1)).all():
+            raise ValueError(f"Non-minute trace: {series_id}")
 
         for fc_name in forecasters:
             logger.info(f"  Evaluating {fc_name}...")

@@ -1,0 +1,4 @@
+policy,baseline,metric,n_series,baseline_mean,policy_mean,wilcoxon_stat,p_value_raw,cliffs_delta,effect_magnitude,mean_diff,ci_lower,ci_upper,p_value_holm,significant
+no_cost_rule,cq_scale_full,violation_rate,4,0.14678819444444444,0.08450520833333333,0.0,1.0,0.375,medium,0.06228298611111112,0.018836805555555558,0.11063368055555557,1.0,False
+no_aci,cq_scale_full,violation_rate,4,0.14678819444444444,0.13793402777777777,0.0,1.0,0.0625,negligible,0.008854166666666666,-0.0023003472222222245,0.02799479166666667,1.0,False
+no_billing_aware,cq_scale_full,violation_rate,4,0.14678819444444444,0.14678819444444444,0.0,1.0,0.0,negligible,0.0,0.0,0.0,1.0,False

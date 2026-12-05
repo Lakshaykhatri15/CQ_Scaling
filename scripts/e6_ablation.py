@@ -16,6 +16,7 @@ import yaml
 
 from cqscale.data.splits import SplitConfig
 from cqscale.forecasting.lgbm_model import LightGBMQuantile
+from cqscale.experiment_inputs import prepare_minute_workloads
 from cqscale.runner import load_tuned_policies, run_experiment
 from cqscale.simulation.config import SimConfig
 
@@ -114,7 +115,7 @@ def main() -> None:
             policies[variant_name] = extra_params
 
     series_dict = _load_series(split_cfg, split, cfg)
-    forecaster = _fit_forecaster(split_cfg)
+    series_dict, forecaster = prepare_minute_workloads(series_dict, split_cfg, cfg.get("split", "test"), cfg.get("forecaster", "lightgbm"))
 
     logger.info(f"Running E6 ablation: {list(policies.keys())}")
 

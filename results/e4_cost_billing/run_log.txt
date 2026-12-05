@@ -1,0 +1,4 @@
+E4 cost billing
+Cost ratios: [1, 5, 20, 100]
+Billing modes: ['per_second', 'per_hour']
+Series: ['agg_5', 'agg_20', 'synth_periodic']

@@ -1,0 +1,5 @@
+bursty_burstiness: 0.3
+bursty_cv: 2.0
+periodic_lag1440_ac: 0.4
+sparse_zero_frac: 0.3
+trending_pvalue: 0.05

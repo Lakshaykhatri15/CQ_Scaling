@@ -22,6 +22,11 @@ import matplotlib
 matplotlib.use("TkAgg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
+import yaml
+from pathlib import Path
+from cqscale.runner import make_policy, _build_forecast_fn
+from cqscale.forecasting.lgbm_model import LightGBMQuantile
 
 from cqscale.data.synthetic import SyntheticConfig, generate_synthetic_trace
 from cqscale.policies.cq_scale import CQScalePolicy
@@ -61,15 +66,20 @@ POLICY_COLORS = {
 }
 
 
-def _make_policy(name: str, future_demand: np.ndarray):
-    if name == "reactive_hpa":
-        return ReactiveHPA(target_utilisation=0.7)
-    elif name == "cq_scale":
-        return CQScalePolicy(c_u=4.0, c_o=1.0, gamma=0.01, mu=100.0)
-    elif name == "oracle":
-        return OraclePolicy(future_demand, SIM_CONFIG)
-    else:
-        raise ValueError(f"Unknown policy: {name}")
+def _make_policy(name, future_demand):
+    root = Path(__file__).resolve().parents[1]
+    with (root / "configs/tuned_policies.yaml").open() as f:
+        tuned = yaml.safe_load(f)
+
+    params = tuned[name]["selected_params"] if name in tuned else {}
+    print(f"Selected policy parameters: {params}")
+
+    return make_policy(
+        name,
+        params,
+        SIM_CONFIG,
+        future_demand=future_demand,
+    )
 
 
 def _resample_to_minute(trace_df):
@@ -110,6 +120,47 @@ def run_demo(policy_name: str, speed: int = 10) -> None:
     future_demand = sim._trace
 
     policy = _make_policy(policy_name, future_demand)
+    policy.reset()
+
+    forecast_fn = None
+    forecast_calls = 0
+
+    if policy_name == "cq_scale":
+        history = full_trace.copy()
+        history["timestamp"] = pd.to_datetime(history["timestamp"])
+        history = (
+            history.set_index("timestamp")["requests"]
+            .resample("1min").sum().reset_index()
+        )
+
+        start = pd.Timestamp(trace["timestamp"].iloc[0])
+        end = pd.Timestamp(trace["timestamp"].iloc[-1])
+
+        train = history[history["timestamp"] < start].copy()
+
+        assert len(train) > 60
+        assert train["timestamp"].max() < start
+
+        print(f"Training LightGBM on {len(train)} historical minutes...")
+
+        model = LightGBMQuantile(
+            n_estimators=100,
+            max_depth=5,
+            interval_s=60,
+        )
+        model.fit(train)
+
+        model._data = history[
+            history["timestamp"] <= end
+        ].copy().reset_index(drop=True)
+
+        forecast_fn = _build_forecast_fn(
+            model, trace, SIM_CONFIG
+        )
+
+        print("Forecast integration enabled.")
+        print("Training ends:", train["timestamp"].max())
+        print("Evaluation starts:", start)
 
     plt.ion()
     fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(12, 8), sharex=True)
@@ -133,7 +184,15 @@ def run_demo(policy_name: str, speed: int = 10) -> None:
 
     for step_idx in range(total_steps):
         state = sim.get_state()
-        forecast = None
+        forecast = (
+            forecast_fn(state, step_idx)
+            if forecast_fn is not None else None
+        )
+
+        if policy_name == "cq_scale":
+            assert forecast is not None
+            assert "q50" in forecast["quantiles"]
+            forecast_calls += 1
         target = policy.decide(state, forecast)
         result = sim.step(target)
 
@@ -157,12 +216,15 @@ def run_demo(policy_name: str, speed: int = 10) -> None:
             ax1.set_title("Demand vs Capacity")
 
             ax2.clear()
-            ax2.plot(steps_x, [r * SIM_CONFIG.mu for r in [
+            ax2.plot(steps_x, [r * 100 for r in [
                 d / (c if c > 0 else 1) for d, c in zip(demand_y, capacity_y)
             ]], color=color, linewidth=1)
-            ax2.axhline(y=SIM_CONFIG.mu * 0.7, color="orange", linestyle="--",
-                         alpha=0.5, label="70% target")
-            ax2.set_ylabel("Utilisation × μ")
+            ax2.axhline(y=100, color="red", linestyle="--",
+                         alpha=0.5, label="100% capacity")
+            if policy_name == "reactive_hpa":
+                ax2.axhline(y=80, color="orange", linestyle="--",
+                            alpha=0.5, label="80% HPA target")
+            ax2.set_ylabel("Demand / capacity (%)")
             ax2.legend(loc="upper right")
             ax2.set_title("Server Utilisation")
 
@@ -176,13 +238,16 @@ def run_demo(policy_name: str, speed: int = 10) -> None:
             ax3.set_ylabel("p95 Latency (s)")
             ax3.set_xlabel("Simulation Step (10s each)")
             ax3.legend(loc="upper right")
-            ax3.set_title("p95 Response Time")
+            ax3.set_title("p95 Response Time (display capped at 2s)")
+
+            if step_idx == total_steps - 1:
+                total_cost = sim.summarise().total_cost
 
             viol_rate = violated_count / (step_idx + 1) * 100
             fig.texts = [t for t in fig.texts if "Cost:" not in t.get_text()]
             fig.text(0.5, 0.01,
                      f"Cost: ${total_cost:.2f}  |  Violations: {violated_count}"
-                     f" ({viol_rate:.1f}%)  |  Step: {step_idx}/{total_steps}",
+                     f" ({viol_rate:.1f}%)  |  Step: {step_idx + 1}/{total_steps}",
                      ha="center", fontsize=11, style="italic")
 
             plt.tight_layout(rect=[0, 0.03, 1, 0.95])
@@ -191,6 +256,7 @@ def run_demo(policy_name: str, speed: int = 10) -> None:
     summary = sim.summarise()
     print("\n--- Demo Complete ---")
     print(f"Policy: {policy_name}")
+    print(f"Forecast-enabled decisions: {forecast_calls}/{total_steps}")
     print(f"Total cost: ${summary.total_cost:.4f}")
     print(f"Violation rate: {summary.violation_rate*100:.2f}%")
     print(f"Mean utilisation: {summary.mean_utilisation*100:.1f}%")
@@ -206,7 +272,7 @@ def main() -> None:
                         choices=["reactive_hpa", "cq_scale", "oracle"],
                         help="Policy to demonstrate")
     parser.add_argument("--speed", type=int, default=10,
-                        help="Update speed multiplier (higher = faster)")
+                        help="Plot refresh interval multiplier (higher = fewer redraws)")
     args = parser.parse_args()
 
     run_demo(args.policy, args.speed)

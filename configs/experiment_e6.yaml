@@ -19,7 +19,7 @@ variants:
     type: cq_scale
 
   no_cost_rule:
-    description: "Fixed q90 instead of tau*"
+    description: "Fixed q90 comparator (also removes ACI)"
     type: fixed_quantile
     params:
       quantile_key: q90
@@ -31,7 +31,7 @@ variants:
       gamma: 0.0
 
   no_billing_aware:
-    description: "CQ-Scale without billing-aware scale-in"
+    description: "Duplicate reference: billing-aware scale-in not implemented"
     type: cq_scale
     params:
       billing_granularity: per_second

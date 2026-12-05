@@ -7,6 +7,7 @@ Produces results/{experiment}/summaries.csv, steps/*.parquet, run_log.txt.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import asdict
 from datetime import datetime
@@ -89,19 +90,23 @@ def _build_forecast_fn(forecaster, series_df: pd.DataFrame, config: SimConfig):
             pd.Timestamp(timestamps[1]) - pd.Timestamp(timestamps[0])
         ).total_seconds()
 
-    n_steps_per_minute = max(1, int(dt / config.step_s))
-    horizon = max(1, config.delay_steps // n_steps_per_minute + 1)
+    if dt != getattr(forecaster, "interval_s", 60):
+        raise ValueError("Minute forecaster requires minute traffic")
+    cache = {}
 
     def forecast_fn(state, step_idx):
-        origin = state["timestamp"]
-        try:
-            df = forecaster.predict(pd.Timestamp(origin), horizon=horizon)
-        except (ValueError, RuntimeError):
-            return None
+        now = pd.Timestamp(state["timestamp"])
+        origin = now.floor(f"{int(dt)}s") - pd.Timedelta(seconds=dt)
+        target = (now + pd.Timedelta(seconds=config.delay_steps * config.step_s)).floor(f"{int(dt)}s")
+        horizon = max(1, int((target - origin).total_seconds() / dt))
+        key = (origin, horizon)
+        if key in cache:
+            return cache[key]
+        df = forecaster.predict(origin, horizon=horizon)
 
         row = df.iloc[-1] if len(df) > 0 else None
         if row is None:
-            return None
+            raise RuntimeError("Empty forecast")
 
         quantiles = {col: float(row[col]) for col in QUANTILE_COLS if col in row.index}
         point = quantiles.get("q50", 0.0)
@@ -111,7 +116,10 @@ def _build_forecast_fn(forecaster, series_df: pd.DataFrame, config: SimConfig):
         for k, v in quantiles.items():
             q_rps[k] = v / dt if dt > 0 else v
 
-        return {"point": rps, "quantiles": q_rps, "horizon": horizon}
+        for level in (80, 85):
+            q_rps[f"q{level}"] = float(np.interp(level, [75, 90], [q_rps["q75"], q_rps["q90"]]))
+        cache[key] = {"point": rps, "quantiles": q_rps, "horizon": horizon, "target_timestamp": target, "interval_s": int(dt)}
+        return cache[key]
 
     return forecast_fn
 
@@ -175,9 +183,10 @@ def run_experiment(
 
         trace_demand = series_df["requests"].values.astype(np.float64)
         rps_demand = trace_demand / 60.0
-        peak_rps = float(np.max(rps_demand)) if len(rps_demand) > 0 else 0.0
+        resampled, _ = sim._resample_trace(series_df)
+        peak_rps = float(np.max(resampled)) if len(resampled) else 0.0
 
-        forecast_fn = _build_forecast_fn(forecaster, series_df, config)
+        forecast_fn = _build_forecast_fn(forecaster.get(series_id) if isinstance(forecaster, dict) else forecaster, series_df, config)
 
         all_policies = dict(policies)
         if include_oracle and "oracle" not in all_policies:
@@ -203,6 +212,15 @@ def run_experiment(
             )
             if hasattr(policy, "reset"):
                 policy.reset()
+
+            if policy_name == "cost_calibrated_reactive":
+                model = forecaster.get(series_id) if isinstance(forecaster, dict) else forecaster
+                calibration = getattr(model, "_validation_calibration", None)
+                if calibration is not None:
+                    if calibration.timestamp.max() >= series_df.timestamp.min():
+                        raise ValueError("Calibration overlaps evaluation")
+                    values, _ = sim._resample_trace(calibration)
+                    policy.calibrate(values, config.delay_steps)
 
             needs_forecast = policy_name in (
                 "point_forecast", "fixed_quantile", "cq_scale",

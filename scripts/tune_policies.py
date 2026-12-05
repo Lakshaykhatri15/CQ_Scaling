@@ -21,6 +21,8 @@ import yaml
 from joblib import Parallel, delayed
 
 from cqscale.data.splits import SplitConfig
+from cqscale.forecasting.lgbm_model import LightGBMQuantile
+from cqscale.runner import _build_forecast_fn
 from cqscale.policies.cost_calibrated_reactive import CostCalibratedReactive
 from cqscale.policies.cq_scale import CQScalePolicy
 from cqscale.policies.fixed_quantile import FixedQuantilePolicy
@@ -84,11 +86,18 @@ def _run_one(
     params: dict,
     trace: pd.DataFrame,
     config: SimConfig,
+    forecasts=None,
+    calibration=None,
 ) -> dict:
     """Run one (policy, params, trace) combination and return metrics."""
     policy = _make_policy(policy_name, params, config.mu)
     sim = Simulator(config)
-    summary = sim.run(trace, policy, config=config)
+    if policy_name == "cost_calibrated_reactive":
+        if calibration is None:
+            raise ValueError("Missing chronological calibration history")
+        policy.calibrate(calibration, config.delay_steps)
+    fn = (lambda state, idx: forecasts[idx]) if forecasts is not None else None
+    summary = sim.run(trace, policy, config=config, forecast_fn=fn)
     return {
         "policy": policy_name,
         "params": params,
@@ -108,7 +117,7 @@ def _load_validation_traces() -> list[pd.DataFrame]:
         df = pd.read_parquet(path)
         val_df = cfg.slice(df, "validation")
         if len(val_df) > 0:
-            traces.append(val_df)
+            traces.append((path.stem, df, val_df))
     return traces
 
 
@@ -142,12 +151,24 @@ def tune_all(
 
     traces = _load_validation_traces()
     if not traces:
-        print("No validation traces found. Using a small synthetic trace.")
-        from cqscale.data.synthetic import SyntheticConfig, generate_synthetic_trace
-        synth = generate_synthetic_trace(
-            SyntheticConfig(base_rate=500, duration_days=3, seed=42)
-        )
-        traces = [synth]
+        raise RuntimeError("No validation traces found")
+    split_cfg = SplitConfig.load()
+    prepared = []
+    for name, full, trace in traces:
+        print(f"Preparing validation forecasts: {name}", flush=True)
+        fc = LightGBMQuantile(n_estimators=100, max_depth=5)
+        fc.fit(split_cfg.slice(full, "train"))
+        fc._data = full.loc[full["timestamp"] <= trace["timestamp"].max(), ["timestamp", "requests"]].sort_values("timestamp").reset_index(drop=True)
+        fn = _build_forecast_fn(fc, trace, config)
+        sim = Simulator(config)
+        sim.reset(trace, config)
+        forecasts = [fn({"timestamp": ts}, i) for i, ts in enumerate(sim._timestamps)]
+        # During validation tuning use preceding training history, never the
+        # validation outcomes being scored. Final test calibration uses validation.
+        history = split_cfg.slice(full, "train").sort_values("timestamp")
+        history = history.loc[history.timestamp < trace.timestamp.min()].tail(4320)
+        calibration, _ = sim._resample_trace(history)
+        prepared.append((trace, forecasts, calibration))
 
     all_results: dict[str, dict] = {}
 
@@ -157,8 +178,9 @@ def tune_all(
 
         jobs = []
         for params in grid:
-            for trace in traces:
-                jobs.append((policy_name, params, trace, config))
+            for trace, forecasts, calibration in prepared:
+                needs = policy_name in ("point_forecast", "fixed_quantile", "cq_scale")
+                jobs.append((policy_name, params, trace, config, forecasts if needs else None, calibration))
 
         if n_jobs == 1:
             raw = [_run_one(*job) for job in jobs]

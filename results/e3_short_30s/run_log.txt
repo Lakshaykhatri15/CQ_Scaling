@@ -1,0 +1,27 @@
+Experiment: e3_short_30s
+Started: 2026-12-05T18:45:47.726919
+Config hash: 530764891530e7ad
+Policies: ['reactive_hpa', 'cost_calibrated_reactive', 'point_forecast', 'fixed_quantile', 'cq_scale']
+Series: ['synth_periodic', 'synth_bursty', 'synth_noisy']
+SimConfig: {'mu': 100.0, 'slo_p95': 0.3, 'provisioning_delay_s': 30, 'detection_window_s': 60, 'check_interval_s': 15, 'cooldown_scale_up_s': 60, 'cooldown_scale_down_s': 300, 'billing_granularity': 'per_second', 'min_billing_s': 60, 'price_per_server_hour': 0.1, 'step_s': 10, 'min_instances': 1, 'capacity_only': False, 'seed': 42}
+
+reactive_hpa/synth_periodic: cost=65.3233 viol=0.0001 elapsed=0.3s
+cost_calibrated_reactive/synth_periodic: cost=53.3561 viol=0.0527 elapsed=0.8s
+point_forecast/synth_periodic: cost=57.7458 viol=0.0011 elapsed=328.8s
+fixed_quantile/synth_periodic: cost=53.4203 viol=0.0396 elapsed=0.9s
+cq_scale/synth_periodic: cost=52.8517 viol=0.0803 elapsed=1.3s
+oracle/synth_periodic: cost=54.4336 viol=0.0002 elapsed=0.6s
+reactive_hpa/synth_bursty: cost=87.2217 viol=0.0441 elapsed=5.2s
+cost_calibrated_reactive/synth_bursty: cost=84.3722 viol=0.1137 elapsed=15.8s
+point_forecast/synth_bursty: cost=67.0092 viol=0.0972 elapsed=337.6s
+fixed_quantile/synth_bursty: cost=62.9997 viol=0.1372 elapsed=4.7s
+cq_scale/synth_bursty: cost=60.3967 viol=0.2288 elapsed=5.2s
+oracle/synth_bursty: cost=102.2458 viol=0.0248 elapsed=20.1s
+reactive_hpa/synth_noisy: cost=75.4614 viol=0.0299 elapsed=2.3s
+cost_calibrated_reactive/synth_noisy: cost=61.5475 viol=0.0635 elapsed=4.6s
+point_forecast/synth_noisy: cost=73.4603 viol=0.0310 elapsed=325.7s
+fixed_quantile/synth_noisy: cost=70.8908 viol=0.0567 elapsed=8.3s
+cq_scale/synth_noisy: cost=66.7625 viol=0.0795 elapsed=7.0s
+oracle/synth_noisy: cost=68.8097 viol=0.0186 elapsed=6.5s
+
+Finished: 2026-12-05T19:03:45.292863

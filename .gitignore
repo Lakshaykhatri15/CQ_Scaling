@@ -33,3 +33,25 @@ Thumbs.db
 *.parquet
 *.csv
 !configs/*.yaml
+
+# Local backups and temporary files
+backup_*/
+.pytest_cache/
+.coverage
+.env
+.env.*
+
+# Allow selected research outputs
+!results/
+results/*
+!results/figures/
+!results/figures/*.pdf
+!results/stats/
+!results/stats/*.csv
+!results/e[0-9]*/
+results/e[0-9]*/*
+!results/e[0-9]*/summaries.csv
+!results/e[0-9]*/validation_summary.csv
+!results/e[0-9]*/traffic_properties.csv
+!results/e[0-9]*/run_log.txt
+!results/e[0-9]*/label_thresholds.yaml

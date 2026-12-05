@@ -32,17 +32,35 @@ class CostCalibratedReactive(BasePolicy):
         self._mu = mu
         self._clip_low = growth_clip_low
         self._clip_high = growth_clip_high
+        self._frozen_growth = None
         self._growth_history: list[float] = []
         self._demand_buffer: list[float] = []
+
+    def calibrate(self, demand, lag_steps: int) -> None:
+        """Freeze growth quantile from an explicitly supplied calibration window."""
+        values = np.asarray(demand, dtype=float)
+        if lag_steps < 0 or not len(values):
+            raise ValueError("Invalid calibration window or delay")
+        if lag_steps == 0:
+            self._frozen_growth = 1.0
+            return
+        past, current = values[:-lag_steps], values[lag_steps:]
+        valid = past > 0
+        ratios = np.clip(current[valid] / past[valid], self._clip_low, self._clip_high)
+        self._frozen_growth = float(np.quantile(ratios, self._tau)) if len(ratios) else 1.0
 
     def decide(self, state: dict, forecast: dict | None) -> int:
         demand = state["current_demand"]
         mu = state.get("mu", self._mu)
 
+        if self._frozen_growth is not None:
+            return clamp_target(max(1, math.ceil(demand * self._frozen_growth / mu)))
+
         self._demand_buffer.append(demand)
 
-        if len(self._demand_buffer) > self._delay_min:
-            past_demand = self._demand_buffer[-self._delay_min - 1]
+        lag = state.get("delay_steps", self._delay_min)
+        if len(self._demand_buffer) > lag:
+            past_demand = self._demand_buffer[-lag - 1]
             if past_demand > 0:
                 ratio = demand / past_demand
                 ratio = max(self._clip_low, min(self._clip_high, ratio))

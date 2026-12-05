@@ -1,0 +1,18 @@
+Experiment: e4_cr100_per_hour
+Started: 2026-12-05T21:16:55.024416
+Config hash: 3e4931c4f627f017
+Policies: ['cq_scale', 'cost_calibrated_reactive']
+Series: ['agg_5', 'agg_20', 'synth_periodic']
+SimConfig: {'mu': 100.0, 'slo_p95': 0.3, 'provisioning_delay_s': 180, 'detection_window_s': 60, 'check_interval_s': 15, 'cooldown_scale_up_s': 60, 'cooldown_scale_down_s': 300, 'billing_granularity': 'per_hour', 'min_billing_s': 60, 'price_per_server_hour': 0.1, 'step_s': 10, 'min_instances': 1, 'capacity_only': False, 'seed': 42}
+
+cq_scale/agg_5: cost=10.8000 viol=0.0083 elapsed=49.2s
+cost_calibrated_reactive/agg_5: cost=49.0000 viol=0.0024 elapsed=1.5s
+oracle/agg_5: cost=12.7000 viol=0.0000 elapsed=0.3s
+cq_scale/agg_20: cost=29.2000 viol=0.0722 elapsed=50.3s
+cost_calibrated_reactive/agg_20: cost=70.3000 viol=0.0061 elapsed=1.6s
+oracle/agg_20: cost=35.5000 viol=0.0003 elapsed=0.8s
+cq_scale/synth_periodic: cost=63.0000 viol=0.0030 elapsed=49.0s
+cost_calibrated_reactive/synth_periodic: cost=58.2000 viol=0.0168 elapsed=0.4s
+oracle/synth_periodic: cost=55.8000 viol=0.0005 elapsed=0.4s
+
+Finished: 2026-12-05T21:19:29.198249

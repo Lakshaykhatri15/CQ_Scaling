@@ -1,0 +1,4 @@
+E3 delay sensitivity
+Delays: [('short', 0), ('short', 10), ('short', 30), ('short', 60), ('minute', 60), ('minute', 180), ('minute', 300), ('minute', 600)]
+Policies: ['reactive_hpa', 'cost_calibrated_reactive', 'point_forecast', 'fixed_quantile', 'cq_scale']
+Series: ['agg_5', 'agg_20', 'synth_periodic', 'synth_bursty', 'synth_noisy']

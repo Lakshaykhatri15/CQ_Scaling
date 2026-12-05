@@ -1,0 +1,5 @@
+E1 forecast benchmark
+Forecasters: ['seasonal_naive', 'lightgbm']
+Horizons: [1, 2, 3, 5, 10]
+Series count: 33
+Total results: 660

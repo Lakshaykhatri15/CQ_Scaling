@@ -1,0 +1,39 @@
+Experiment: e3_minute_300s
+Started: 2026-12-05T19:39:47.156324
+Config hash: 3687f942daaffe08
+Policies: ['reactive_hpa', 'cost_calibrated_reactive', 'point_forecast', 'fixed_quantile', 'cq_scale']
+Series: ['agg_5', 'agg_20', 'synth_periodic', 'synth_bursty', 'synth_noisy']
+SimConfig: {'mu': 100.0, 'slo_p95': 0.3, 'provisioning_delay_s': 300, 'detection_window_s': 60, 'check_interval_s': 15, 'cooldown_scale_up_s': 60, 'cooldown_scale_down_s': 300, 'billing_granularity': 'per_second', 'min_billing_s': 60, 'price_per_server_hour': 0.1, 'step_s': 10, 'min_instances': 1, 'capacity_only': False, 'seed': 42}
+
+reactive_hpa/agg_5: cost=9.6361 viol=0.0084 elapsed=0.2s
+cost_calibrated_reactive/agg_5: cost=9.6467 viol=0.0094 elapsed=0.2s
+point_forecast/agg_5: cost=9.6000 viol=0.0095 elapsed=68.9s
+fixed_quantile/agg_5: cost=9.6000 viol=0.0095 elapsed=0.7s
+cq_scale/agg_5: cost=9.6000 viol=0.0095 elapsed=1.1s
+oracle/agg_5: cost=9.7367 viol=0.0000 elapsed=0.3s
+reactive_hpa/agg_20: cost=14.9003 viol=0.0574 elapsed=0.4s
+cost_calibrated_reactive/agg_20: cost=10.7617 viol=0.2861 elapsed=0.8s
+point_forecast/agg_20: cost=12.3333 viol=0.1675 elapsed=69.2s
+fixed_quantile/agg_20: cost=12.1117 viol=0.1804 elapsed=1.2s
+cq_scale/agg_20: cost=10.7850 viol=0.2660 elapsed=1.3s
+oracle/agg_20: cost=14.5983 viol=0.0003 elapsed=0.6s
+reactive_hpa/synth_periodic: cost=64.9656 viol=0.0032 elapsed=0.3s
+cost_calibrated_reactive/synth_periodic: cost=52.2517 viol=0.1174 elapsed=0.3s
+point_forecast/synth_periodic: cost=57.2250 viol=0.0108 elapsed=69.0s
+fixed_quantile/synth_periodic: cost=54.4817 viol=0.0585 elapsed=0.8s
+cq_scale/synth_periodic: cost=52.5417 viol=0.1003 elapsed=1.2s
+oracle/synth_periodic: cost=53.7333 viol=0.0009 elapsed=0.3s
+reactive_hpa/synth_bursty: cost=72.0972 viol=0.1106 elapsed=4.7s
+cost_calibrated_reactive/synth_bursty: cost=54.5283 viol=0.4109 elapsed=9.7s
+point_forecast/synth_bursty: cost=56.8383 viol=0.1455 elapsed=69.5s
+fixed_quantile/synth_bursty: cost=52.9350 viol=0.1856 elapsed=1.9s
+cq_scale/synth_bursty: cost=51.9200 viol=0.2408 elapsed=1.4s
+oracle/synth_bursty: cost=77.7217 viol=0.0009 elapsed=8.6s
+reactive_hpa/synth_noisy: cost=66.8433 viol=0.0522 elapsed=2.3s
+cost_calibrated_reactive/synth_noisy: cost=52.1250 viol=0.1944 elapsed=4.3s
+point_forecast/synth_noisy: cost=55.7067 viol=0.1472 elapsed=70.8s
+fixed_quantile/synth_noisy: cost=50.6717 viol=0.2188 elapsed=3.1s
+cq_scale/synth_noisy: cost=51.0450 viol=0.2170 elapsed=2.4s
+oracle/synth_noisy: cost=62.0100 viol=0.0009 elapsed=4.3s
+
+Finished: 2026-12-05T19:46:29.326664

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import pandas as pd
 
 from cqscale.forecasting.aci import ACI
 
@@ -36,11 +37,26 @@ class CQScalePolicy(BasePolicy):
         self._hyst_up = hysteresis_up
         self._hyst_down = hysteresis_down
         self._prev_target: int | None = None
+        self._pending = {}
+        self._observations = {}
+        self._last_minute = None
 
     def decide(self, state: dict, forecast: dict | None) -> int:
         mu = state.get("mu", self._mu)
         demand = state["current_demand"]
 
+        # A minute forecast is scored once, after its entire target minute.
+        now = pd.Timestamp(state["timestamp"]) if "timestamp" in state else None
+        if now is not None:
+            minute = now.floor(f"{forecast.get('interval_s', 60) if forecast else 60}s")
+            if self._last_minute is not None and minute > self._last_minute:
+                prior = self._last_minute
+                values = self._observations.pop(prior, [])
+                q = self._pending.pop(prior, None)
+                if q is not None and values:
+                    self._aci.update(sum(values) / len(values) > q)
+            self._last_minute = minute
+            self._observations.setdefault(minute, []).append(demand)
         if forecast is not None and "quantiles" in forecast:
             q_demand = self._aci.interpolate_quantile(forecast["quantiles"])
         else:
@@ -64,8 +80,10 @@ class CQScalePolicy(BasePolicy):
 
         self._prev_target = clamp_target(target)
 
-        exceeded = demand > q_demand
-        self._aci.update(exceeded)
+        if forecast is not None and "target_timestamp" in forecast and now is not None:
+            target_minute = pd.Timestamp(forecast["target_timestamp"])
+            if target_minute >= minute:
+                self._pending.setdefault(target_minute, q_demand)
 
         return self._prev_target
 
@@ -76,3 +94,6 @@ class CQScalePolicy(BasePolicy):
     def reset(self) -> None:
         self._aci.reset()
         self._prev_target = None
+        self._pending.clear()
+        self._observations.clear()
+        self._last_minute = None

@@ -56,7 +56,9 @@ class LightGBMQuantile(BaseForecaster):
         max_depth: int = 6,
         learning_rate: float = 0.05,
         min_child_samples: int = 20,
+        interval_s: int = 60,
     ) -> None:
+        self.interval_s = interval_s
         self._models: dict[float, object] = {}
         self._n_estimators = n_estimators
         self._max_depth = max_depth
@@ -109,14 +111,15 @@ class LightGBMQuantile(BaseForecaster):
         self._crossings_fixed = 0
         rows = []
 
+        recursive = []
         for h in range(1, horizon + 1):
-            target_ts = origin + timedelta(minutes=h)
+            target_ts = origin + timedelta(seconds=h*self.interval_s)
             idx = len(values) - 1 + h
-            extended_values = np.concatenate([values, np.zeros(h)])
+            extended_values = np.concatenate([values, recursive, [0.0]])
             extended_ts = np.concatenate([
                 timestamps,
                 np.array([
-                    np.datetime64(origin + timedelta(minutes=m + 1))
+                    np.datetime64(origin + timedelta(seconds=(m + 1)*self.interval_s))
                     for m in range(h)
                 ]),
             ])
@@ -138,6 +141,7 @@ class LightGBMQuantile(BaseForecaster):
             if not np.array_equal(q_vals, fixed):
                 self._crossings_fixed += 1
             q_vals = fixed
+            recursive.append(float(q_vals[QUANTILE_COLS.index("q50")]))
 
             row = {"timestamp": target_ts, "horizon": h}
             for col, val in zip(QUANTILE_COLS, q_vals):
